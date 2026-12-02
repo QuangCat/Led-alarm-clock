@@ -1,0 +1,8 @@
+{
+  "appId": "com.quangcat.ledalarmclock",
+  "appName": "LED Alarm Clock",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
