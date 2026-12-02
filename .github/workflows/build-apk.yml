@@ -29,7 +29,12 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Install dependencies
-        run: npm install
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
 
       - name: Add Android platform if missing
         run: |
@@ -55,10 +60,33 @@ jobs:
 
       - name: Lock portrait orientation in AndroidManifest
         run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          if [ -f "$MANIFEST" ] && ! grep -q "android:screenOrientation=" "$MANIFEST"; then
-            sed -i 's/<activity /<activity android:screenOrientation="portrait" /' "$MANIFEST"
-          fi
+          python3 - <<'EOF'
+          from pathlib import Path
+          import re
+
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          if manifest_path.exists():
+              content = manifest_path.read_text(encoding="utf-8")
+              if "android:screenOrientation=" in content:
+                  content = re.sub(
+                      r'android:screenOrientation="[^"]*"',
+                      'android:screenOrientation="portrait"',
+                      content,
+                  )
+              else:
+                  content = re.sub(
+                      r'(<activity\b)',
+                      r'\1\n            android:screenOrientation="portrait"',
+                      content,
+                      count=1,
+                  )
+              manifest_path.write_text(content, encoding="utf-8")
+          EOF
+
+      - name: Verify orientation lock
+        run: |
+          grep -n 'screenOrientation="portrait"' android/app/src/main/AndroidManifest.xml \
+            || (echo "Orientation lock NOT applied" && exit 1)
 
       - name: Build Debug APK
         working-directory: android
