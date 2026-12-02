@@ -1,1 +1,1 @@
-# Led-alarm-clock
+![LED Alarm Clock](cover.png)
