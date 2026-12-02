@@ -1,4 +1,4 @@
-name: Build Android Debug APK
+Name: Build Android Debug APK
 
 on:
   workflow_dispatch:
@@ -57,6 +57,30 @@ jobs:
 
       - name: Sync web assets to Android
         run: npx cap sync android
+
+      - name: Configure AdMob Test App ID in AndroidManifest
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+          import re
+
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          if manifest_path.exists():
+              content = manifest_path.read_text(encoding="utf-8")
+              adm_meta = (
+                  '        <meta-data\n'
+                  '            android:name="com.google.android.gms.ads.APPLICATION_ID"\n'
+                  '            android:value="ca-app-pub-3940256099942544~3347511713" />'
+              )
+              if "com.google.android.gms.ads.APPLICATION_ID" not in content:
+                  content = re.sub(
+                      r'(<application\b[^>]*>)',
+                      r'\1\n' + adm_meta,
+                      content,
+                      count=1,
+                  )
+                  manifest_path.write_text(content, encoding="utf-8")
+          EOF
 
       - name: Lock portrait orientation in AndroidManifest
         run: |
