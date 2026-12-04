@@ -32,6 +32,11 @@ jobs:
           fi
           npx cap sync android
 
+      - name: Set minSdkVersion to 24
+        run: |
+          sed -i 's/minSdkVersion\s*=\s*[0-9]\+/minSdkVersion = 24/g' android/variables.gradle
+          sed -i 's/minSdkVersion\s\+[0-9]\+/minSdkVersion 24/g' android/app/build.gradle
+
       - name: Decode Release Keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
