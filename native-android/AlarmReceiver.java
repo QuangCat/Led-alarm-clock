@@ -6,18 +6,12 @@ import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.media.AudioAttributes;
-import android.media.Ringtone;
-import android.media.RingtoneManager;
-import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
 import androidx.core.app.NotificationCompat;
 
 public class AlarmReceiver extends BroadcastReceiver {
   public static final String CHANNEL_ID = "led_alarm_clock_channel";
-
-  private static Ringtone activeRingtone;
   private static PowerManager.WakeLock activeWakeLock;
 
   @Override
@@ -28,7 +22,7 @@ public class AlarmReceiver extends BroadcastReceiver {
     acquireWakeLock(context);
     try {
       createChannel(context);
-      startAlarmSound(context);
+      AlarmSoundService.startAlarm(context, alarmId);
 
       Intent openApp = new Intent(context, MainActivity.class);
       openApp.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -62,42 +56,9 @@ public class AlarmReceiver extends BroadcastReceiver {
     }
   }
 
-  public static synchronized void startAlarmSound(Context context) {
-    stopAlarmSound();
-    try {
-      Uri alertUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
-      if (alertUri == null) {
-        alertUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-      }
-      if (alertUri == null) return;
-
-      Ringtone rt = RingtoneManager.getRingtone(context.getApplicationContext(), alertUri);
-      if (rt == null) return;
-
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-        rt.setAudioAttributes(
-            new AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ALARM)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
-        );
-      }
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        rt.setLooping(true);
-      }
-      rt.play();
-      activeRingtone = rt;
-    } catch (Exception ignored) {}
-  }
-
-  public static synchronized void stopAlarmSound() {
-    if (activeRingtone != null) {
-      try {
-        if (activeRingtone.isPlaying()) {
-          activeRingtone.stop();
-        }
-      } catch (Exception ignored) {}
-      activeRingtone = null;
+  public static synchronized void stopAlarmSound(Context context) {
+    if (context != null) {
+      AlarmSoundService.stopAlarm(context);
     }
   }
 
