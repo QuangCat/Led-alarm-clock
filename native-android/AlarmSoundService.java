@@ -8,6 +8,7 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.content.res.AssetFileDescriptor;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
 import android.media.Ringtone;
@@ -17,6 +18,8 @@ import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 import androidx.core.app.NotificationCompat;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 public class AlarmSoundService extends Service {
   public static final String CHANNEL_ID = "led_alarm_clock_channel";
@@ -62,18 +65,70 @@ public class AlarmSoundService extends Service {
           notification,
           ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
       );
-    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      startForeground(NOTIFICATION_ID, notification);
     } else {
       startForeground(NOTIFICATION_ID, notification);
     }
 
-    startSoundPlayback();
+    String soundName = resolveAlarmSound(getApplicationContext(), alarmId);
+    startSoundPlayback(soundName);
     return START_NOT_STICKY;
   }
 
-  private void startSoundPlayback() {
+  private String resolveAlarmSound(Context context, String alarmId) {
+    if (alarmId == null || alarmId.isEmpty()) return "beep";
+    String raw = context.getSharedPreferences(AlarmSchedulerPlugin.PREFS_NAME, Context.MODE_PRIVATE)
+        .getString(AlarmSchedulerPlugin.KEY_PAYLOAD, null);
+    if (raw == null || raw.isEmpty()) return "beep";
+    try {
+      JSONObject root = new JSONObject(raw);
+      JSONArray alarms = root.optJSONArray("alarms");
+      if (alarms == null) return "beep";
+      for (int i = 0; i < alarms.length(); i++) {
+        JSONObject a = alarms.optJSONObject(i);
+        if (a != null && alarmId.equals(a.optString("id", ""))) {
+          String s = a.optString("sound", "beep").trim().toLowerCase();
+          if (!s.isEmpty()) return s;
+        }
+      }
+    } catch (Exception ignored) {}
+    return "beep";
+  }
+
+  private void startSoundPlayback(String soundName) {
     stopSoundPlayback();
+
+    AudioAttributes alarmAttrs = null;
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+      alarmAttrs = new AudioAttributes.Builder()
+          .setUsage(AudioAttributes.USAGE_ALARM)
+          .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+          .build();
+    }
+
+    if (soundName != null && !soundName.isEmpty()) {
+      String cleanName = soundName.replaceAll("[^a-z0-9_]", "_");
+      int resId = getResources().getIdentifier(cleanName, "raw", getPackageName());
+      if (resId != 0) {
+        try {
+          AssetFileDescriptor afd = getResources().openRawResourceFd(resId);
+          if (afd != null) {
+            MediaPlayer mp = new MediaPlayer();
+            if (alarmAttrs != null) {
+              mp.setAudioAttributes(alarmAttrs);
+            }
+            mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+            afd.close();
+            mp.setLooping(true);
+            mp.prepare();
+            mp.start();
+            mediaPlayer = mp;
+            return;
+          }
+        } catch (Exception ignored) {
+          releaseMediaPlayer();
+        }
+      }
+    }
 
     Uri alertUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
     if (alertUri == null) {
@@ -84,13 +139,8 @@ public class AlarmSoundService extends Service {
       try {
         MediaPlayer mp = new MediaPlayer();
         mp.setDataSource(getApplicationContext(), alertUri);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-          mp.setAudioAttributes(
-              new AudioAttributes.Builder()
-                  .setUsage(AudioAttributes.USAGE_ALARM)
-                  .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                  .build()
-          );
+        if (alarmAttrs != null) {
+          mp.setAudioAttributes(alarmAttrs);
         }
         mp.setLooping(true);
         mp.prepare();
@@ -112,13 +162,8 @@ public class AlarmSoundService extends Service {
       if (alertUri != null) {
         Ringtone rt = RingtoneManager.getRingtone(getApplicationContext(), alertUri);
         if (rt != null) {
-          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            rt.setAudioAttributes(
-                new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-            );
+          if (alarmAttrs != null) {
+            rt.setAudioAttributes(alarmAttrs);
           }
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             rt.setLooping(true);
