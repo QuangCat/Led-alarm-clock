@@ -174,6 +174,11 @@ public class AlarmSchedulerPlugin extends Plugin {
   public static PendingIntent buildShowPendingIntent(Context context, String alarmId) {
     Intent show = new Intent(context, MainActivity.class);
     show.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+    if (alarmId != null && !alarmId.isEmpty()) {
+      show.putExtra("alarm_id", alarmId);
+    }
+    show.putExtra("from_outside", true);
+    show.putExtra("from_alarm_notification", true);
     return PendingIntent.getActivity(
         context,
         ("show_" + alarmId).hashCode(),
