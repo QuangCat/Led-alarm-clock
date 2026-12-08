@@ -1,6 +1,5 @@
 package com.quangcat.ledalarmclock;
 
-import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -18,6 +17,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import androidx.core.app.NotificationCompat;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -29,6 +30,7 @@ public class AlarmSoundService extends Service {
 
   private MediaPlayer mediaPlayer;
   private Ringtone fallbackRingtone;
+  private Vibrator vibrator;
   private PowerManager.WakeLock wakeLock;
   private String currentAlarmId;
 
@@ -79,64 +81,75 @@ public class AlarmSoundService extends Service {
     }
 
     String soundName = resolveAlarmSound(getApplicationContext(), alarmId);
+    boolean shouldVibrate = resolveAlarmVibrate(getApplicationContext(), alarmId);
     startSoundPlayback(soundName);
+    if (shouldVibrate) {
+      startVibration();
+    } else {
+      stopVibration();
+    }
     return START_REDELIVER_INTENT;
   }
 
-  @Override
-  public void onTaskRemoved(Intent rootIntent) {
-    super.onTaskRemoved(rootIntent);
-    Context appCtx = getApplicationContext();
-    String ringingId = appCtx
-        .getSharedPreferences(AlarmSchedulerPlugin.PREFS_NAME, Context.MODE_PRIVATE)
-        .getString(AlarmSchedulerPlugin.KEY_RINGING_ID, null);
-    String targetId = (ringingId != null && !ringingId.isEmpty()) ? ringingId : currentAlarmId;
-    if (targetId != null && !targetId.isEmpty()) {
-      rescheduleImmediateRecovery(appCtx, targetId);
-    }
-  }
-
-  private void rescheduleImmediateRecovery(Context context, String alarmId) {
-    try {
-      AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-      if (am == null) return;
-      Intent intent = new Intent(context, AlarmReceiver.class);
-      intent.putExtra("alarm_id", alarmId);
-      PendingIntent pi = PendingIntent.getBroadcast(
-          context,
-          ("recover_" + alarmId).hashCode(),
-          intent,
-          PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-      );
-      long triggerAt = System.currentTimeMillis() + 400L;
-      try {
-        // setAlarmClock không cần quyền exact alarm và được hệ thống ưu tiên cao nhất.
-        PendingIntent showPi = AlarmSchedulerPlugin.buildShowPendingIntent(context, alarmId);
-        am.setAlarmClock(new AlarmManager.AlarmClockInfo(triggerAt, showPi), pi);
-      } catch (Exception e) {
-        am.set(AlarmManager.RTC_WAKEUP, triggerAt, pi);
-      }
-    } catch (Exception ignored) {}
-  }
-
-  private String resolveAlarmSound(Context context, String alarmId) {
-    if (alarmId == null || alarmId.isEmpty()) return "beep";
+  private JSONObject findAlarmJson(Context context, String alarmId) {
+    if (alarmId == null || alarmId.isEmpty()) return null;
     String raw = context.getSharedPreferences(AlarmSchedulerPlugin.PREFS_NAME, Context.MODE_PRIVATE)
         .getString(AlarmSchedulerPlugin.KEY_PAYLOAD, null);
-    if (raw == null || raw.isEmpty()) return "beep";
+    if (raw == null || raw.isEmpty()) return null;
     try {
       JSONObject root = new JSONObject(raw);
       JSONArray alarms = root.optJSONArray("alarms");
-      if (alarms == null) return "beep";
+      if (alarms == null) return null;
       for (int i = 0; i < alarms.length(); i++) {
         JSONObject a = alarms.optJSONObject(i);
         if (a != null && alarmId.equals(a.optString("id", ""))) {
-          String s = a.optString("sound", "beep").trim().toLowerCase();
-          if (!s.isEmpty()) return s;
+          return a;
         }
       }
     } catch (Exception ignored) {}
+    return null;
+  }
+
+  private String resolveAlarmSound(Context context, String alarmId) {
+    JSONObject a = findAlarmJson(context, alarmId);
+    if (a != null) {
+      String s = a.optString("sound", "beep").trim().toLowerCase();
+      if (!s.isEmpty()) return s;
+    }
     return "beep";
+  }
+
+  private boolean resolveAlarmVibrate(Context context, String alarmId) {
+    JSONObject a = findAlarmJson(context, alarmId);
+    if (a != null) {
+      return a.optBoolean("vibrate", true);
+    }
+    return true;
+  }
+
+  private void startVibration() {
+    stopVibration();
+    try {
+      Vibrator vib = (Vibrator) getApplicationContext().getSystemService(Context.VIBRATOR_SERVICE);
+      if (vib == null || !vib.hasVibrator()) return;
+      long[] pattern = new long[]{0L, 600L, 400L};
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        VibrationEffect effect = VibrationEffect.createWaveform(pattern, 0);
+        vib.vibrate(effect);
+      } else {
+        vib.vibrate(pattern, 0);
+      }
+      vibrator = vib;
+    } catch (Exception ignored) {}
+  }
+
+  private void stopVibration() {
+    if (vibrator != null) {
+      try {
+        vibrator.cancel();
+      } catch (Exception ignored) {}
+      vibrator = null;
+    }
   }
 
   private void startSoundPlayback(String soundName) {
@@ -221,6 +234,7 @@ public class AlarmSoundService extends Service {
   }
 
   private void stopSoundPlayback() {
+    stopVibration();
     releaseMediaPlayer();
     if (fallbackRingtone != null) {
       try {
@@ -262,7 +276,7 @@ public class AlarmSoundService extends Service {
     );
 
     return new NotificationCompat.Builder(this, CHANNEL_ID)
-        .setSmallIcon(R.drawable.ic_stat_alarm)
+        .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
         .setContentTitle("LED Alarm Clock")
         .setContentText("Báo thức đang reo — chạm để mở và tắt")
         .setPriority(NotificationCompat.PRIORITY_HIGH)
