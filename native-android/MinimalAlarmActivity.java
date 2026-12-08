@@ -5,6 +5,7 @@ import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
@@ -14,6 +15,8 @@ import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import java.util.Calendar;
+import java.util.Locale;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -44,8 +47,7 @@ public class MinimalAlarmActivity extends Activity {
     webView.setWebViewClient(new WebViewClient() {
       @Override
       public void onPageFinished(WebView view, String url) {
-        String payload = buildAlarmInfoJson();
-        String safeJson = JSONObject.quote(payload);
+        String safeJson = JSONObject.quote(buildAlarmInfoJson());
         view.evaluateJavascript(
             "if (window.onMinimalAlarmReady) window.onMinimalAlarmReady(" + safeJson + ");",
             null
@@ -76,21 +78,18 @@ public class MinimalAlarmActivity extends Activity {
   }
 
   private void readIntentExtras(Intent intent) {
-    if (intent == null) {
-      fromOutside = false;
-      return;
-    }
-    String id = intent.getStringExtra("alarm_id");
+    SharedPreferences prefs = getSharedPreferences(AlarmSchedulerPlugin.PREFS_NAME, MODE_PRIVATE);
+    String id = intent != null ? intent.getStringExtra("alarm_id") : null;
     if (id == null || id.isEmpty()) {
-      id = getSharedPreferences(AlarmSchedulerPlugin.PREFS_NAME, MODE_PRIVATE)
-          .getString(AlarmSchedulerPlugin.KEY_RINGING_ID, "");
+      id = prefs.getString(AlarmSchedulerPlugin.KEY_RINGING_ID, "");
     }
     alarmId = id != null ? id : "";
 
-    boolean flagOutside = intent.getBooleanExtra("from_outside", false)
-        || intent.getBooleanExtra("from_alarm_notification", false);
-    boolean prefOutside = getSharedPreferences(AlarmSchedulerPlugin.PREFS_NAME, MODE_PRIVATE)
-        .getBoolean(AlarmSchedulerPlugin.KEY_FROM_OUTSIDE, false);
+    boolean flagOutside = intent != null && (
+        intent.getBooleanExtra("from_outside", false)
+            || intent.getBooleanExtra("from_alarm_notification", false)
+    );
+    boolean prefOutside = prefs.getBoolean(AlarmSchedulerPlugin.KEY_FROM_OUTSIDE, false);
     fromOutside = flagOutside || prefOutside;
   }
 
@@ -115,43 +114,107 @@ public class MinimalAlarmActivity extends Activity {
     }
   }
 
+  private String formatDisplayTime(int hour24, int minute, boolean is24Hour) {
+    int h = Math.max(0, Math.min(23, hour24));
+    int m = Math.max(0, Math.min(59, minute));
+    if (is24Hour) {
+      return String.format(Locale.US, "%02d:%02d", h, m);
+    }
+    int h12 = h % 12 == 0 ? 12 : h % 12;
+    String amPm = h >= 12 ? "PM" : "AM";
+    return String.format(Locale.US, "%02d:%02d %s", h12, m, amPm);
+  }
+
   private String buildAlarmInfoJson() {
     JSONObject out = new JSONObject();
+    boolean is24Hour = true;
+    String matchedTime = "";
+    String matchedLabel = "Báo thức";
+
     try {
-      out.put("id", alarmId);
-      out.put("label", "Báo thức");
-      out.put("timeText", "");
-      String raw = getSharedPreferences(AlarmSchedulerPlugin.PREFS_NAME, MODE_PRIVATE)
-          .getString(AlarmSchedulerPlugin.KEY_PAYLOAD, null);
+      SharedPreferences prefs = getSharedPreferences(AlarmSchedulerPlugin.PREFS_NAME, MODE_PRIVATE);
+      String raw = prefs.getString(AlarmSchedulerPlugin.KEY_PAYLOAD, null);
       if (raw != null && !raw.isEmpty()) {
         JSONObject root = new JSONObject(raw);
+        JSONObject settingsObj = root.optJSONObject("settings");
+        if (settingsObj != null) {
+          is24Hour = settingsObj.optBoolean("is24Hour", true);
+        }
         JSONArray alarms = root.optJSONArray("alarms");
-        if (alarms != null) {
+        if (alarms != null && alarmId != null && !alarmId.isEmpty()) {
           for (int i = 0; i < alarms.length(); i++) {
             JSONObject a = alarms.optJSONObject(i);
             if (a != null && alarmId.equals(a.optString("id", ""))) {
               int h = a.optInt("hour", 0);
               int m = a.optInt("minute", 0);
-              out.put("timeText", String.format("%02d:%02d", h, m));
+              matchedTime = formatDisplayTime(h, m, is24Hour);
               String lbl = a.optString("label", "Báo thức");
               if (lbl != null && !lbl.trim().isEmpty()) {
-                out.put("label", lbl.trim());
+                matchedLabel = lbl.trim();
               }
               break;
             }
           }
         }
       }
-      if (out.optString("timeText", "").isEmpty()) {
-        java.util.Calendar now = java.util.Calendar.getInstance();
-        out.put("timeText", String.format(
-            "%02d:%02d",
-            now.get(java.util.Calendar.HOUR_OF_DAY),
-            now.get(java.util.Calendar.MINUTE)
-        ));
+
+      if (matchedTime.isEmpty()) {
+        Calendar now = Calendar.getInstance();
+        matchedTime = formatDisplayTime(
+            now.get(Calendar.HOUR_OF_DAY),
+            now.get(Calendar.MINUTE),
+            is24Hour
+        );
       }
+
+      out.put("id", alarmId);
+      out.put("label", matchedLabel);
+      out.put("timeText", matchedTime);
+      out.put("is24Hour", is24Hour);
     } catch (Exception ignored) {}
+
     return out.toString();
+  }
+
+  private void updatePayloadAfterAction(String id, boolean isSnooze, long snoozeTargetMs) {
+    if (id == null || id.isEmpty()) return;
+    try {
+      SharedPreferences prefs = getSharedPreferences(AlarmSchedulerPlugin.PREFS_NAME, MODE_PRIVATE);
+      String raw = prefs.getString(AlarmSchedulerPlugin.KEY_PAYLOAD, null);
+      if (raw == null || raw.isEmpty()) return;
+
+      JSONObject root = new JSONObject(raw);
+      JSONArray alarms = root.optJSONArray("alarms");
+      if (alarms == null) return;
+
+      long nowMs = System.currentTimeMillis();
+      for (int i = 0; i < alarms.length(); i++) {
+        JSONObject a = alarms.optJSONObject(i);
+        if (a != null && id.equals(a.optString("id", ""))) {
+          JSONArray days = a.optJSONArray("days");
+          boolean repeating = days != null && days.length() > 0;
+          a.put("updatedAt", nowMs);
+          if (isSnooze) {
+            a.put("enabled", true);
+            a.put("snoozeTarget", snoozeTargetMs);
+          } else {
+            a.put("snoozeTarget", JSONObject.NULL);
+            if (!repeating) {
+              a.put("enabled", false);
+              a.put("triggerAt", JSONObject.NULL);
+            }
+          }
+          break;
+        }
+      }
+
+      root.put("updatedAt", nowMs);
+      prefs.edit()
+          .putString(AlarmSchedulerPlugin.KEY_PAYLOAD, root.toString())
+          .putBoolean(AlarmSchedulerPlugin.KEY_FROM_OUTSIDE, false)
+          .remove(AlarmSchedulerPlugin.KEY_RINGING_ID)
+          .apply();
+    } catch (Exception ignored) {}
   }
 
   private void cancelAlarmPendingIntent(String id) {
@@ -209,6 +272,7 @@ public class MinimalAlarmActivity extends Activity {
     public void dismiss() {
       runOnUiThread(() -> {
         cancelAlarmPendingIntent(alarmId);
+        updatePayloadAfterAction(alarmId, false, 0L);
         AlarmSchedulerPlugin.notifyAlarmStopped(getApplicationContext(), alarmId);
         finish();
       });
@@ -219,6 +283,7 @@ public class MinimalAlarmActivity extends Activity {
       runOnUiThread(() -> {
         long targetMs = System.currentTimeMillis() + 5L * 60L * 1000L;
         scheduleSnoozeExact(alarmId, targetMs);
+        updatePayloadAfterAction(alarmId, true, targetMs);
         AlarmSchedulerPlugin.notifyAlarmStopped(getApplicationContext(), alarmId);
         finish();
       });
