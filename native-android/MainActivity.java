@@ -44,7 +44,11 @@ public class MainActivity extends BridgeActivity {
     if (intent == null) return;
     String alarmId = intent.getStringExtra("alarm_id");
     if (alarmId != null && !alarmId.isEmpty()) {
-      AlarmSchedulerPlugin.notifyAlarmRinging(this, alarmId);
+      boolean fromOutside = intent.getBooleanExtra("from_outside", false)
+          || intent.getBooleanExtra("from_alarm_notification", false);
+      AlarmSchedulerPlugin.notifyAlarmRinging(this, alarmId, fromOutside);
+    } else {
+      AlarmSchedulerPlugin.setFromOutside(false);
     }
   }
 
