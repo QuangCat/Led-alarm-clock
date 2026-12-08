@@ -18,7 +18,6 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
-import android.os.SystemClock;
 import androidx.core.app.NotificationCompat;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -110,10 +109,12 @@ public class AlarmSoundService extends Service {
           PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
       );
       long triggerAt = System.currentTimeMillis() + 400L;
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-        am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);
-      } else {
-        am.setExact(AlarmManager.RTC_WAKEUP, triggerAt, pi);
+      try {
+        // setAlarmClock không cần quyền exact alarm và được hệ thống ưu tiên cao nhất.
+        PendingIntent showPi = AlarmSchedulerPlugin.buildShowPendingIntent(context, alarmId);
+        am.setAlarmClock(new AlarmManager.AlarmClockInfo(triggerAt, showPi), pi);
+      } catch (Exception e) {
+        am.set(AlarmManager.RTC_WAKEUP, triggerAt, pi);
       }
     } catch (Exception ignored) {}
   }
@@ -261,7 +262,7 @@ public class AlarmSoundService extends Service {
     );
 
     return new NotificationCompat.Builder(this, CHANNEL_ID)
-        .setSmallIcon(R.mipmap.ic_launcher)
+        .setSmallIcon(R.drawable.ic_stat_alarm)
         .setContentTitle("LED Alarm Clock")
         .setContentText("Báo thức đang reo — chạm để mở và tắt")
         .setPriority(NotificationCompat.PRIORITY_HIGH)
