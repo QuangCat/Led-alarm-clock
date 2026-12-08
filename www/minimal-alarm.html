@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Báo thức</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #121617;
+    color: #F5F7FA;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    overflow: hidden;
+  }
+
+  .minimal-wrap {
+    width: 100%;
+    height: 100%;
+    padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .minimal-card {
+    width: 100%;
+    max-width: 360px;
+    background: #181C1E;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 24px;
+    padding: 20px 18px 18px;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.65);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+
+  .minimal-pill {
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.18);
+    margin-bottom: 12px;
+  }
+
+  .minimal-label {
+    font-size: 13.5px;
+    font-weight: 500;
+    color: #A3ABB0;
+    letter-spacing: 0.3px;
+    margin-bottom: 4px;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .minimal-time {
+    font-size: 40px;
+    font-weight: 700;
+    line-height: 1.08;
+    color: #F5F7FA;
+    letter-spacing: 1px;
+    margin-bottom: 20px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .minimal-actions {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .minimal-btn {
+    width: 100%;
+    height: 46px;
+    border: none;
+    border-radius: 14px;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.12s ease, background-color 0.15s ease;
+  }
+
+  .minimal-btn:active {
+    transform: scale(0.98);
+  }
+
+  .minimal-btn-snooze {
+    background: #247A63;
+    color: #FFFFFF;
+  }
+
+  .minimal-btn-snooze:active {
+    background: #1D6451;
+  }
+
+  .minimal-btn-dismiss {
+    background: #D9383A;
+    color: #FFFFFF;
+  }
+
+  .minimal-btn-dismiss:active {
+    background: #B82B2D;
+  }
+</style>
+</head>
+<body>
+  <main class="minimal-wrap">
+    <section class="minimal-card" role="dialog" aria-modal="true" aria-labelledby="alarmTimeText">
+      <div class="minimal-pill"></div>
+      <div id="alarmLabelText" class="minimal-label">Báo thức</div>
+      <div id="alarmTimeText" class="minimal-time">--:--</div>
+
+      <div class="minimal-actions">
+        <button id="btnSnooze5" type="button" class="minimal-btn minimal-btn-snooze">
+          HẸN LẠI 5 PHÚT
+        </button>
+        <button id="btnDismiss" type="button" class="minimal-btn minimal-btn-dismiss">
+          TẮT BÁO THỨC
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      "use strict";
+
+      function applyAlarmInfo(raw) {
+        try {
+          var data = typeof raw === "string" ? JSON.parse(raw) : (raw || {});
+          var timeEl = document.getElementById("alarmTimeText");
+          var labelEl = document.getElementById("alarmLabelText");
+          if (timeEl && data.timeText) {
+            timeEl.textContent = String(data.timeText);
+          }
+          if (labelEl) {
+            var lbl = data.label && String(data.label).trim() ? String(data.label).trim() : "Báo thức";
+            labelEl.textContent = lbl;
+          }
+        } catch (e) {}
+      }
+
+      window.onMinimalAlarmReady = function (payloadJson) {
+        applyAlarmInfo(payloadJson);
+      };
+
+      document.getElementById("btnSnooze5").addEventListener("click", function () {
+        if (window.MinimalBridge && typeof window.MinimalBridge.snooze5Minutes === "function") {
+          window.MinimalBridge.snooze5Minutes();
+        }
+      });
+
+      document.getElementById("btnDismiss").addEventListener("click", function () {
+        if (window.MinimalBridge && typeof window.MinimalBridge.dismiss === "function") {
+          window.MinimalBridge.dismiss();
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
