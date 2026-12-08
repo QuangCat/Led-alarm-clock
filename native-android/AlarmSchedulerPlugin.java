@@ -22,6 +22,7 @@ public class AlarmSchedulerPlugin extends Plugin {
   public static final String PREFS_NAME = "led_alarm_clock_native_store";
   public static final String KEY_PAYLOAD = "payload_json";
   public static final String KEY_RINGING_ID = "ringing_alarm_id";
+  public static final String KEY_FROM_OUTSIDE = "ringing_from_outside";
 
   private static AlarmSchedulerPlugin instance;
 
@@ -31,14 +32,29 @@ public class AlarmSchedulerPlugin extends Plugin {
     rescheduleAll(getContext());
   }
 
+  public static void setFromOutside(boolean fromOutside) {
+    if (instance != null && instance.getContext() != null) {
+      instance.getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+          .edit()
+          .putBoolean(KEY_FROM_OUTSIDE, fromOutside)
+          .apply();
+    }
+  }
+
   public static void notifyAlarmRinging(Context context, String alarmId) {
+    notifyAlarmRinging(context, alarmId, false);
+  }
+
+  public static void notifyAlarmRinging(Context context, String alarmId, boolean fromOutside) {
     context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         .edit()
         .putString(KEY_RINGING_ID, alarmId)
+        .putBoolean(KEY_FROM_OUTSIDE, fromOutside)
         .apply();
     if (instance != null) {
       JSObject data = new JSObject();
       data.put("id", alarmId);
+      data.put("fromOutside", fromOutside);
       instance.notifyListeners("alarmRinging", data, true);
     }
   }
@@ -48,10 +64,12 @@ public class AlarmSchedulerPlugin extends Plugin {
     context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         .edit()
         .remove(KEY_RINGING_ID)
+        .putBoolean(KEY_FROM_OUTSIDE, false)
         .apply();
     if (instance != null) {
       JSObject data = new JSObject();
       data.put("id", alarmId);
+      data.put("fromOutside", false);
       instance.notifyListeners("alarmStopped", data, true);
     }
   }
@@ -141,8 +159,6 @@ public class AlarmSchedulerPlugin extends Plugin {
 
     try {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-        // setAlarmClock: không cần quyền exact alarm, hệ thống ưu tiên cao nhất,
-        // hiện icon đồng hồ trên thanh trạng thái, ít bị OEM trì hoãn.
         PendingIntent showPi = buildShowPendingIntent(context, alarmId);
         am.setAlarmClock(new AlarmManager.AlarmClockInfo(triggerAtMs, showPi), pi);
       } else {
@@ -155,8 +171,6 @@ public class AlarmSchedulerPlugin extends Plugin {
     }
   }
 
-  // PendingIntent MỞ ỨNG DỤNG (không kích hoạt báo thức) dùng làm showIntent
-  // cho setAlarmClock: khi người dùng chạm vào "báo thức kế tiếp" trong hệ thống.
   public static PendingIntent buildShowPendingIntent(Context context, String alarmId) {
     Intent show = new Intent(context, MainActivity.class);
     show.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -279,9 +293,12 @@ public class AlarmSchedulerPlugin extends Plugin {
 
   @PluginMethod
   public void getRingingAlarm(PluginCall call) {
-    String ringingId = getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        .getString(KEY_RINGING_ID, null);
+    android.content.SharedPreferences prefs =
+        getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+    String ringingId = prefs.getString(KEY_RINGING_ID, null);
+    boolean fromOutside = prefs.getBoolean(KEY_FROM_OUTSIDE, false);
     JSObject ret = new JSObject();
+    ret.put("fromOutside", fromOutside);
     if (ringingId != null && !ringingId.isEmpty()) {
       JSObject alarmObj = new JSObject();
       alarmObj.put("id", ringingId);
