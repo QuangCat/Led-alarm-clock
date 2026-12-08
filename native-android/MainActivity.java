@@ -23,9 +23,11 @@ public class MainActivity extends BridgeActivity {
 
   @Override
   public void onCreate(Bundle savedInstanceState) {
+    registerPlugin(AlarmSchedulerPlugin.class);
     super.onCreate(savedInstanceState);
     setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
     applyLockScreenFlags();
+    forwardAlarmIntent(getIntent());
     ensureNotificationPermission(false);
     ensureExactAlarmPermissionIfNeeded();
   }
@@ -35,6 +37,15 @@ public class MainActivity extends BridgeActivity {
     super.onNewIntent(intent);
     setIntent(intent);
     applyLockScreenFlags();
+    forwardAlarmIntent(intent);
+  }
+
+  private void forwardAlarmIntent(Intent intent) {
+    if (intent == null) return;
+    String alarmId = intent.getStringExtra("alarm_id");
+    if (alarmId != null && !alarmId.isEmpty()) {
+      AlarmSchedulerPlugin.notifyAlarmRinging(this, alarmId);
+    }
   }
 
   @Override
