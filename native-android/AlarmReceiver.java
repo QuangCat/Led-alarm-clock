@@ -110,7 +110,7 @@ public class AlarmReceiver extends BroadcastReceiver {
           NotificationManager.IMPORTANCE_HIGH
       );
       channel.setDescription("Thông báo và âm thanh báo thức");
-      NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+      NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
       if (nm != null) nm.createNotificationChannel(channel);
     }
   }
