@@ -1,6 +1,7 @@
 package com.quangcat.ledalarmclock;
 
 import android.Manifest;
+import android.app.AlarmManager;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
@@ -18,6 +19,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
   private static final int REQ_POST_NOTIFICATIONS = 1001;
   private boolean showingPermissionDialog = false;
+  private boolean askedExactAlarmThisSession = false;
 
   @Override
   public void onCreate(Bundle savedInstanceState) {
@@ -25,6 +27,7 @@ public class MainActivity extends BridgeActivity {
     setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
     applyLockScreenFlags();
     ensureNotificationPermission();
+    ensureExactAlarmPermissionIfNeeded();
   }
 
   @Override
@@ -40,6 +43,26 @@ public class MainActivity extends BridgeActivity {
     setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
     applyLockScreenFlags();
     ensureNotificationPermission();
+    ensureExactAlarmPermissionIfNeeded();
+  }
+
+  private void ensureExactAlarmPermissionIfNeeded() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
+    if (AlarmSchedulerPlugin.canScheduleExact(this)) return;
+    if (askedExactAlarmThisSession || showingPermissionDialog || isFinishing()) return;
+    askedExactAlarmThisSession = true;
+    openExactAlarmSettings();
+  }
+
+  private void openExactAlarmSettings() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      try {
+        Intent intent = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM);
+        intent.setData(Uri.parse("package:" + getPackageName()));
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(intent);
+      } catch (Exception ignored) {}
+    }
   }
 
   @Override
