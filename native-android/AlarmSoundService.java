@@ -267,6 +267,8 @@ public class AlarmSoundService extends Service {
     if (alarmId != null && !alarmId.isEmpty()) {
       openApp.putExtra("alarm_id", alarmId);
     }
+    openApp.putExtra("from_outside", true);
+    openApp.putExtra("from_alarm_notification", true);
 
     PendingIntent contentPi = PendingIntent.getActivity(
         this,
