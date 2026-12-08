@@ -59,7 +59,7 @@ public class AlarmReceiver extends BroadcastReceiver {
       );
 
       NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
-          .setSmallIcon(R.drawable.ic_stat_alarm)
+          .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
           .setContentTitle("LED Alarm Clock")
           .setContentText("Báo thức đang tới giờ")
           .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -110,7 +110,7 @@ public class AlarmReceiver extends BroadcastReceiver {
           NotificationManager.IMPORTANCE_HIGH
       );
       channel.setDescription("Thông báo và âm thanh báo thức");
-      NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+      NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
       if (nm != null) nm.createNotificationChannel(channel);
     }
   }
