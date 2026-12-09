@@ -4,6 +4,7 @@ import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
@@ -13,6 +14,14 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Calendar;
+import java.util.HashSet;
+import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -20,9 +29,20 @@ import org.json.JSONObject;
 @CapacitorPlugin(name = "AlarmScheduler")
 public class AlarmSchedulerPlugin extends Plugin {
   public static final String PREFS_NAME = "led_alarm_clock_native_store";
+  public static final String STATE_FILE_NAME = "alarms_state.json";
   public static final String KEY_PAYLOAD = "payload_json";
   public static final String KEY_RINGING_ID = "ringing_alarm_id";
   public static final String KEY_FROM_OUTSIDE = "ringing_from_outside";
+  public static final String KEY_PENDING_MINIMAL = "pending_minimal_alarm";
+  public static final String DEFAULT_SOUND_ID = "beep";
+
+  private static final Set<String> VALID_SOUND_IDS = new HashSet<>(Arrays.asList(
+      "beep", "chime", "pulse", "classic",
+      "alert_siren", "vintage_beeps", "classic_radio", "rooster",
+      "birds", "fast_beeps", "music_box", "vintage_double_beeps",
+      "zen", "piano", "pop", "chimes",
+      "phone_dialing", "bongoes"
+  ));
 
   private static AlarmSchedulerPlugin instance;
 
@@ -30,6 +50,156 @@ public class AlarmSchedulerPlugin extends Plugin {
   public void load() {
     instance = this;
     rescheduleAll(getContext());
+  }
+
+  public static String normalizeSoundId(String raw) {
+    if (raw == null) return DEFAULT_SOUND_ID;
+    String cleaned = raw.trim().toLowerCase();
+    if (cleaned.endsWith(".wav")) {
+      cleaned = cleaned.substring(0, cleaned.length() - 4);
+    }
+    return VALID_SOUND_IDS.contains(cleaned) ? cleaned : DEFAULT_SOUND_ID;
+  }
+
+  public static String extractSoundId(JSONObject alarmObj) {
+    if (alarmObj == null) return DEFAULT_SOUND_ID;
+    String candidate = alarmObj.optString("soundId", "");
+    if (candidate == null || candidate.trim().isEmpty()) {
+      candidate = alarmObj.optString("sound", DEFAULT_SOUND_ID);
+    }
+    return normalizeSoundId(candidate);
+  }
+
+  private static File getStateFile(Context context) {
+    return new File(context.getFilesDir(), STATE_FILE_NAME);
+  }
+
+  private static String readFileUtf8(File file) {
+    if (file == null || !file.exists() || !file.isFile()) return null;
+    try (FileInputStream fis = new FileInputStream(file)) {
+      byte[] buf = new byte[(int) file.length()];
+      int offset = 0;
+      while (offset < buf.length) {
+        int read = fis.read(buf, offset, buf.length - offset);
+        if (read < 0) break;
+        offset += read;
+      }
+      return new String(buf, 0, offset, StandardCharsets.UTF_8);
+    } catch (Exception ignored) {
+      return null;
+    }
+  }
+
+  private static void writeFileUtf8(File file, String content) {
+    if (file == null || content == null) return;
+    File tmp = new File(file.getParentFile(), STATE_FILE_NAME + ".tmp");
+    try (FileOutputStream fos = new FileOutputStream(tmp, false)) {
+      fos.write(content.getBytes(StandardCharsets.UTF_8));
+      fos.flush();
+      if (tmp.renameTo(file)) return;
+    } catch (Exception ignored) {}
+    try (FileOutputStream fos = new FileOutputStream(file, false)) {
+      fos.write(content.getBytes(StandardCharsets.UTF_8));
+      fos.flush();
+    } catch (Exception ignored) {}
+  }
+
+  private static JSONObject normalizeRootPayload(String rawJson) {
+    long now = System.currentTimeMillis();
+    JSONObject root = new JSONObject();
+    JSONArray normalizedAlarms = new JSONArray();
+    long updatedAt = 0L;
+
+    if (rawJson != null && !rawJson.trim().isEmpty()) {
+      try {
+        JSONObject parsed = new JSONObject(rawJson);
+        updatedAt = parsed.optLong("updatedAt", 0L);
+        JSONArray src = parsed.optJSONArray("alarms");
+        if (src != null) {
+          for (int i = 0; i < src.length(); i++) {
+            JSONObject item = src.optJSONObject(i);
+            if (item == null) continue;
+            JSONObject copy = new JSONObject(item.toString());
+            String sid = extractSoundId(copy);
+            copy.put("soundId", sid);
+            copy.put("sound", sid);
+            if (copy.optLong("updatedAt", 0L) <= 0L) {
+              copy.put("updatedAt", updatedAt > 0L ? updatedAt : now);
+            }
+            normalizedAlarms.put(copy);
+          }
+        }
+        if (parsed.has("settings")) {
+          root.put("settings", parsed.opt("settings"));
+        }
+      } catch (JSONException ignored) {}
+    }
+
+    try {
+      root.put("alarms", normalizedAlarms);
+      root.put("updatedAt", updatedAt > 0L ? updatedAt : now);
+    } catch (JSONException ignored) {}
+    return root;
+  }
+
+  public static synchronized void writeUnifiedState(Context context, String rawPayload) {
+    if (context == null) return;
+    JSONObject root = normalizeRootPayload(rawPayload);
+    String serialized = root.toString();
+    writeFileUtf8(getStateFile(context), serialized);
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .putString(KEY_PAYLOAD, serialized)
+        .apply();
+  }
+
+  public static synchronized JSONObject readUnifiedState(Context context) {
+    if (context == null) return normalizeRootPayload(null);
+    String fromFile = readFileUtf8(getStateFile(context));
+    String fromPrefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .getString(KEY_PAYLOAD, null);
+
+    JSONObject fileObj = (fromFile != null && !fromFile.trim().isEmpty())
+        ? normalizeRootPayload(fromFile) : null;
+    JSONObject prefsObj = (fromPrefs != null && !fromPrefs.trim().isEmpty())
+        ? normalizeRootPayload(fromPrefs) : null;
+
+    if (fileObj == null && prefsObj == null) {
+      return normalizeRootPayload(null);
+    }
+    if (fileObj == null) {
+      writeFileUtf8(getStateFile(context), prefsObj.toString());
+      return prefsObj;
+    }
+    if (prefsObj == null) {
+      context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+          .edit()
+          .putString(KEY_PAYLOAD, fileObj.toString())
+          .apply();
+      return fileObj;
+    }
+
+    long fTime = fileObj.optLong("updatedAt", 0L);
+    long pTime = prefsObj.optLong("updatedAt", 0L);
+    if (pTime > fTime) {
+      writeFileUtf8(getStateFile(context), prefsObj.toString());
+      return prefsObj;
+    }
+    return fileObj;
+  }
+
+  public static JSONObject findAlarmById(Context context, String alarmId) {
+    if (context == null || alarmId == null || alarmId.isEmpty()) return null;
+    JSONObject root = readUnifiedState(context);
+    JSONArray alarms = root.optJSONArray("alarms");
+    if (alarms == null) return null;
+    for (int i = 0; i < alarms.length(); i++) {
+      JSONObject a = alarms.optJSONObject(i);
+      if (a != null && alarmId.equals(a.optString("id", ""))) {
+        return a;
+      }
+    }
+    return null;
   }
 
   public static void setFromOutside(boolean fromOutside) {
@@ -41,30 +211,56 @@ public class AlarmSchedulerPlugin extends Plugin {
     }
   }
 
+  public static void setPendingMinimalAlarm(Context context, String alarmId, boolean active) {
+    if (context == null) return;
+    SharedPreferences.Editor ed = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit();
+    ed.putBoolean(KEY_PENDING_MINIMAL, active);
+    if (alarmId != null && !alarmId.isEmpty()) {
+      ed.putString(KEY_RINGING_ID, alarmId);
+    }
+    ed.apply();
+  }
+
   public static void notifyAlarmRinging(Context context, String alarmId) {
     notifyAlarmRinging(context, alarmId, false);
   }
 
   public static void notifyAlarmRinging(Context context, String alarmId, boolean fromOutside) {
+    if (context == null) return;
+    JSONObject alarmObj = findAlarmById(context, alarmId);
+    String soundId = extractSoundId(alarmObj);
+    String label = alarmObj != null ? alarmObj.optString("label", "") : "";
+    int hour = alarmObj != null ? alarmObj.optInt("hour", 0) : 0;
+    int minute = alarmObj != null ? alarmObj.optInt("minute", 0) : 0;
+
     context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         .edit()
         .putString(KEY_RINGING_ID, alarmId)
         .putBoolean(KEY_FROM_OUTSIDE, fromOutside)
+        .putBoolean(KEY_PENDING_MINIMAL, fromOutside)
         .apply();
+
     if (instance != null) {
       JSObject data = new JSObject();
       data.put("id", alarmId);
+      data.put("soundId", soundId);
+      data.put("sound", soundId);
+      data.put("label", label);
+      data.put("hour", hour);
+      data.put("minute", minute);
       data.put("fromOutside", fromOutside);
       instance.notifyListeners("alarmRinging", data, true);
     }
   }
 
   public static void notifyAlarmStopped(Context context, String alarmId) {
+    if (context == null) return;
     AlarmSoundService.stopAlarm(context);
     context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         .edit()
         .remove(KEY_RINGING_ID)
         .putBoolean(KEY_FROM_OUTSIDE, false)
+        .putBoolean(KEY_PENDING_MINIMAL, false)
         .apply();
     if (instance != null) {
       JSObject data = new JSObject();
@@ -83,75 +279,98 @@ public class AlarmSchedulerPlugin extends Plugin {
   }
 
   public static void rescheduleAll(Context context) {
-    String raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        .getString(KEY_PAYLOAD, null);
-    if (raw == null) return;
-    try {
-      JSONObject root = new JSONObject(raw);
-      JSONArray alarms = root.optJSONArray("alarms");
-      cancelAll(context);
-      if (alarms == null) return;
-      long now = System.currentTimeMillis();
-      for (int i = 0; i < alarms.length(); i++) {
-        JSONObject a = alarms.optJSONObject(i);
-        if (a == null || !a.optBoolean("enabled", false)) continue;
-        long triggerAt = computeNextTriggerMs(a, now);
-        if (triggerAt > now) {
-          scheduleExactAt(context, a.optString("id", ""), triggerAt);
-        }
+    if (context == null) return;
+    JSONObject root = readUnifiedState(context);
+    JSONArray alarms = root.optJSONArray("alarms");
+    cancelAll(context);
+    if (alarms == null) return;
+    long now = System.currentTimeMillis();
+    for (int i = 0; i < alarms.length(); i++) {
+      JSONObject a = alarms.optJSONObject(i);
+      if (a == null || !a.optBoolean("enabled", false)) continue;
+      long triggerAt = computeNextTriggerMs(a, now);
+      if (triggerAt > now) {
+        scheduleExactAt(context, a.optString("id", ""), triggerAt);
       }
-    } catch (JSONException ignored) {}
+    }
   }
 
-  private static void updateSnoozeInPayload(Context context, String alarmId, long snoozeTargetMs) {
-    if (alarmId == null || alarmId.isEmpty()) return;
-    String raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        .getString(KEY_PAYLOAD, null);
-    if (raw == null) return;
+  public static void updateSnoozeInPayload(Context context, String alarmId, long snoozeTargetMs) {
+    if (context == null || alarmId == null || alarmId.isEmpty()) return;
+    JSONObject root = readUnifiedState(context);
+    JSONArray alarms = root.optJSONArray("alarms");
+    if (alarms == null) return;
+    long now = System.currentTimeMillis();
     try {
-      JSONObject root = new JSONObject(raw);
-      JSONArray alarms = root.optJSONArray("alarms");
-      if (alarms == null) return;
       for (int i = 0; i < alarms.length(); i++) {
         JSONObject a = alarms.optJSONObject(i);
         if (a != null && alarmId.equals(a.optString("id", ""))) {
+          String sid = extractSoundId(a);
           a.put("enabled", true);
           a.put("snoozeTarget", snoozeTargetMs);
-          a.put("updatedAt", System.currentTimeMillis());
-          root.put("updatedAt", System.currentTimeMillis());
+          a.put("soundId", sid);
+          a.put("sound", sid);
+          a.put("updatedAt", now);
+          root.put("updatedAt", now);
           break;
         }
       }
-      context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-          .edit()
-          .putString(KEY_PAYLOAD, root.toString())
-          .apply();
+      writeUnifiedState(context, root.toString());
+    } catch (JSONException ignored) {}
+  }
+
+  public static void markOneShotAfterTrigger(Context context, String alarmId) {
+    if (context == null || alarmId == null || alarmId.isEmpty()) return;
+    JSONObject root = readUnifiedState(context);
+    JSONArray alarms = root.optJSONArray("alarms");
+    if (alarms == null) return;
+    long now = System.currentTimeMillis();
+    try {
+      for (int i = 0; i < alarms.length(); i++) {
+        JSONObject a = alarms.optJSONObject(i);
+        if (a != null && alarmId.equals(a.optString("id", ""))) {
+          JSONArray days = a.optJSONArray("days");
+          boolean repeating = days != null && days.length() > 0;
+          long snooze = a.optLong("snoozeTarget", 0L);
+          if (snooze > 0L && snooze <= now + 5000L) {
+            a.put("snoozeTarget", JSONObject.NULL);
+            if (!repeating) {
+              a.put("enabled", false);
+              a.put("triggerAt", JSONObject.NULL);
+            }
+          } else if (!repeating) {
+            a.put("enabled", false);
+            a.put("triggerAt", JSONObject.NULL);
+          }
+          a.put("lastFired", now);
+          a.put("updatedAt", now);
+          root.put("updatedAt", now);
+          break;
+        }
+      }
+      writeUnifiedState(context, root.toString());
     } catch (JSONException ignored) {}
   }
 
   private static void cancelAll(Context context) {
-    String raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        .getString(KEY_PAYLOAD, null);
-    if (raw == null) return;
-    try {
-      JSONArray alarms = new JSONObject(raw).optJSONArray("alarms");
-      if (alarms == null) return;
-      AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-      if (am == null) return;
-      for (int i = 0; i < alarms.length(); i++) {
-        JSONObject a = alarms.optJSONObject(i);
-        if (a == null) continue;
-        PendingIntent pi = buildPendingIntent(context, a.optString("id", ""), PendingIntent.FLAG_NO_CREATE);
-        if (pi != null) {
-          am.cancel(pi);
-          pi.cancel();
-        }
+    JSONObject root = readUnifiedState(context);
+    JSONArray alarms = root.optJSONArray("alarms");
+    if (alarms == null) return;
+    AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+    if (am == null) return;
+    for (int i = 0; i < alarms.length(); i++) {
+      JSONObject a = alarms.optJSONObject(i);
+      if (a == null) continue;
+      PendingIntent pi = buildPendingIntent(context, a.optString("id", ""), PendingIntent.FLAG_NO_CREATE);
+      if (pi != null) {
+        am.cancel(pi);
+        pi.cancel();
       }
-    } catch (JSONException ignored) {}
+    }
   }
 
-  private static void scheduleExactAt(Context context, String alarmId, long triggerAtMs) {
-    if (alarmId == null || alarmId.isEmpty()) return;
+  public static void scheduleExactAt(Context context, String alarmId, long triggerAtMs) {
+    if (context == null || alarmId == null || alarmId.isEmpty()) return;
     AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
     if (am == null) return;
     PendingIntent pi = buildPendingIntent(context, alarmId, PendingIntent.FLAG_UPDATE_CURRENT);
@@ -171,14 +390,24 @@ public class AlarmSchedulerPlugin extends Plugin {
     }
   }
 
-  public static PendingIntent buildShowPendingIntent(Context context, String alarmId) {
-    Intent show = new Intent(context, MainActivity.class);
-    show.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+  public static Intent buildMinimalLaunchIntent(Context context, String alarmId, boolean fromOutside) {
+    Intent launch = new Intent(context, MainActivity.class);
+    launch.addFlags(
+        Intent.FLAG_ACTIVITY_NEW_TASK
+            | Intent.FLAG_ACTIVITY_CLEAR_TOP
+            | Intent.FLAG_ACTIVITY_SINGLE_TOP
+    );
     if (alarmId != null && !alarmId.isEmpty()) {
-      show.putExtra("alarm_id", alarmId);
+      launch.putExtra("alarm_id", alarmId);
     }
-    show.putExtra("from_outside", true);
-    show.putExtra("from_alarm_notification", true);
+    launch.putExtra("from_outside", fromOutside);
+    launch.putExtra("from_alarm_notification", fromOutside);
+    launch.putExtra("minimal_fallback", fromOutside);
+    return launch;
+  }
+
+  public static PendingIntent buildShowPendingIntent(Context context, String alarmId) {
+    Intent show = buildMinimalLaunchIntent(context, alarmId, true);
     return PendingIntent.getActivity(
         context,
         ("show_" + alarmId).hashCode(),
@@ -204,28 +433,28 @@ public class AlarmSchedulerPlugin extends Plugin {
     if (days == null || days.length() == 0) {
       long explicitTrigger = alarm.optLong("triggerAt", 0L);
       if (explicitTrigger > nowMs) return explicitTrigger;
-      java.util.Calendar cal = java.util.Calendar.getInstance();
+      Calendar cal = Calendar.getInstance();
       cal.setTimeInMillis(nowMs);
-      cal.set(java.util.Calendar.HOUR_OF_DAY, hour);
-      cal.set(java.util.Calendar.MINUTE, minute);
-      cal.set(java.util.Calendar.SECOND, 0);
-      cal.set(java.util.Calendar.MILLISECOND, 0);
-      if (cal.getTimeInMillis() <= nowMs) cal.add(java.util.Calendar.DAY_OF_YEAR, 1);
+      cal.set(Calendar.HOUR_OF_DAY, hour);
+      cal.set(Calendar.MINUTE, minute);
+      cal.set(Calendar.SECOND, 0);
+      cal.set(Calendar.MILLISECOND, 0);
+      if (cal.getTimeInMillis() <= nowMs) cal.add(Calendar.DAY_OF_YEAR, 1);
       return cal.getTimeInMillis();
     }
 
     long best = Long.MAX_VALUE;
     for (int offset = 0; offset <= 7; offset++) {
-      java.util.Calendar cal = java.util.Calendar.getInstance();
+      Calendar cal = Calendar.getInstance();
       cal.setTimeInMillis(nowMs);
-      cal.add(java.util.Calendar.DAY_OF_YEAR, offset);
-      cal.set(java.util.Calendar.HOUR_OF_DAY, hour);
-      cal.set(java.util.Calendar.MINUTE, minute);
-      cal.set(java.util.Calendar.SECOND, 0);
-      cal.set(java.util.Calendar.MILLISECOND, 0);
+      cal.add(Calendar.DAY_OF_YEAR, offset);
+      cal.set(Calendar.HOUR_OF_DAY, hour);
+      cal.set(Calendar.MINUTE, minute);
+      cal.set(Calendar.SECOND, 0);
+      cal.set(Calendar.MILLISECOND, 0);
       long t = cal.getTimeInMillis();
       if (t <= nowMs) continue;
-      int jsDay = cal.get(java.util.Calendar.DAY_OF_WEEK) - 1;
+      int jsDay = cal.get(Calendar.DAY_OF_WEEK) - 1;
       for (int dIdx = 0; dIdx < days.length(); dIdx++) {
         if (days.optInt(dIdx, -1) == jsDay && t < best) {
           best = t;
@@ -238,33 +467,30 @@ public class AlarmSchedulerPlugin extends Plugin {
   @PluginMethod
   public void sync(PluginCall call) {
     JSObject data = call.getData();
-    if (data != null) {
-      getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-          .edit()
-          .putString(KEY_PAYLOAD, data.toString())
-          .apply();
-      rescheduleAll(getContext());
+    Context ctx = getContext();
+    if (data != null && ctx != null) {
+      writeUnifiedState(ctx, data.toString());
+      rescheduleAll(ctx);
     }
     JSObject ret = new JSObject();
-    ret.put("exact", canScheduleExact(getContext()));
+    ret.put("exact", ctx != null && canScheduleExact(ctx));
     call.resolve(ret);
   }
 
   @PluginMethod
   public void getAlarms(PluginCall call) {
-    String raw = getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        .getString(KEY_PAYLOAD, null);
+    Context ctx = getContext();
+    JSONObject root = readUnifiedState(ctx);
     JSObject ret = new JSObject();
     ret.put("alarms", new JSArray());
     ret.put("updatedAt", 0);
-    if (raw != null) {
+    JSONArray arr = root.optJSONArray("alarms");
+    if (arr != null) {
       try {
-        JSONObject root = new JSONObject(raw);
-        JSONArray arr = root.optJSONArray("alarms");
-        if (arr != null) ret.put("alarms", new JSArray(arr.toString()));
-        ret.put("updatedAt", root.optLong("updatedAt", 0L));
+        ret.put("alarms", new JSArray(arr.toString()));
       } catch (JSONException ignored) {}
     }
+    ret.put("updatedAt", root.optLong("updatedAt", 0L));
     call.resolve(ret);
   }
 
@@ -272,13 +498,15 @@ public class AlarmSchedulerPlugin extends Plugin {
   public void dismiss(PluginCall call) {
     String id = call.getString("id", "");
     Context ctx = getContext();
-    PendingIntent pi = buildPendingIntent(ctx, id, PendingIntent.FLAG_NO_CREATE);
-    AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
-    if (pi != null && am != null) {
-      am.cancel(pi);
-      pi.cancel();
+    if (ctx != null) {
+      PendingIntent pi = buildPendingIntent(ctx, id, PendingIntent.FLAG_NO_CREATE);
+      AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+      if (pi != null && am != null) {
+        am.cancel(pi);
+        pi.cancel();
+      }
+      notifyAlarmStopped(ctx, id);
     }
-    notifyAlarmStopped(ctx, id);
     call.resolve();
   }
 
@@ -290,31 +518,62 @@ public class AlarmSchedulerPlugin extends Plugin {
     int minutes = call.getInt("minutes", 5);
     long targetMs = snoozeTarget > 0 ? snoozeTarget : System.currentTimeMillis() + minutes * 60000L;
     Context ctx = getContext();
-    updateSnoozeInPayload(ctx, id, targetMs);
-    scheduleExactAt(ctx, id, targetMs);
-    notifyAlarmStopped(ctx, id);
+    if (ctx != null) {
+      updateSnoozeInPayload(ctx, id, targetMs);
+      scheduleExactAt(ctx, id, targetMs);
+      notifyAlarmStopped(ctx, id);
+    }
+    call.resolve();
+  }
+
+  @PluginMethod
+  public void openMinimalAlarm(PluginCall call) {
+    String id = call.getString("id", "");
+    Context ctx = getContext();
+    if (ctx != null) {
+      setPendingMinimalAlarm(ctx, id, true);
+      Intent intent = buildMinimalLaunchIntent(ctx, id, true);
+      try {
+        ctx.startActivity(intent);
+      } catch (Exception ignored) {}
+    }
     call.resolve();
   }
 
   @PluginMethod
   public void getRingingAlarm(PluginCall call) {
-    android.content.SharedPreferences prefs =
-        getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-    String ringingId = prefs.getString(KEY_RINGING_ID, null);
-    boolean fromOutside = prefs.getBoolean(KEY_FROM_OUTSIDE, false);
+    Context ctx = getContext();
     JSObject ret = new JSObject();
-    ret.put("fromOutside", fromOutside);
-    if (ringingId != null && !ringingId.isEmpty()) {
-      JSObject alarmObj = new JSObject();
-      alarmObj.put("id", ringingId);
-      ret.put("alarm", alarmObj);
+    ret.put("fromOutside", false);
+    ret.put("pendingMinimal", false);
+    if (ctx != null) {
+      SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+      String ringingId = prefs.getString(KEY_RINGING_ID, null);
+      boolean fromOutside = prefs.getBoolean(KEY_FROM_OUTSIDE, false);
+      boolean pendingMinimal = prefs.getBoolean(KEY_PENDING_MINIMAL, false);
+      ret.put("fromOutside", fromOutside);
+      ret.put("pendingMinimal", pendingMinimal);
+      if (ringingId != null && !ringingId.isEmpty()) {
+        JSONObject found = findAlarmById(ctx, ringingId);
+        JSObject alarmObj = new JSObject();
+        alarmObj.put("id", ringingId);
+        if (found != null) {
+          String sid = extractSoundId(found);
+          alarmObj.put("hour", found.optInt("hour", 0));
+          alarmObj.put("minute", found.optInt("minute", 0));
+          alarmObj.put("label", found.optString("label", ""));
+          alarmObj.put("soundId", sid);
+          alarmObj.put("sound", sid);
+        }
+        ret.put("alarm", alarmObj);
+      }
     }
     call.resolve(ret);
   }
 
   @PluginMethod
   public void openExactAlarmSettings(PluginCall call) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && getContext() != null) {
       Intent intent = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM);
       intent.setData(Uri.parse("package:" + getContext().getPackageName()));
       intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
