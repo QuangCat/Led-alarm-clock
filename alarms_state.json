@@ -1,0 +1,23 @@
+{
+  "updatedAt": 0,
+  "activeAlarm": {
+    "id": null,
+    "source": null,
+    "triggeredAt": 0,
+    "isSnoozed": false
+  },
+  "alarms": [
+    {
+      "id": "alarm_1",
+      "hour": 6,
+      "minute": 30,
+      "enabled": true,
+      "label": "Báo thức",
+      "soundId": "rooster",
+      "volume": 0.85,
+      "vibrate": true,
+      "snoozeMinutes": 5,
+      "lastTriggeredMinute": ""
+    }
+  ]
+}
