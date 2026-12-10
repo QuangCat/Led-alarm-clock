@@ -225,7 +225,7 @@ jobs:
           sed -i 's/compileSdk\s\+[0-9]\+/compileSdk 36/g' android/app/build.gradle
           sed -i 's/targetSdk\s\+[0-9]\+/targetSdk 36/g' android/app/build.gradle
           sed -i 's/versionCode\s\+[0-9]\+/versionCode 26/g' android/app/build.gradle
-          sed -i 's/versionName\s\+"[^"]*"/versionName "1.0.25"/g' android/app/build.gradle
+          sed -i 's/versionName\s\+"[^"]*"/versionName "1.0.26"/g' android/app/build.gradle
           yes | sdkmanager "platforms;android-36" "build-tools;36.0.0" || true
 
       - name: Decode Release Keystore
