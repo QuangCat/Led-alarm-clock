@@ -53,6 +53,10 @@ public class AlarmSoundService extends Service {
     return activeAlarmId;
   }
 
+  private static int clampSnoozeMinutes(int rawMinutes) {
+    return Math.min(30, Math.max(5, rawMinutes));
+  }
+
   public static void startAlarm(Context context, String alarmId, boolean fromOutside) {
     if (context == null) return;
     Intent intent = new Intent(context, AlarmSoundService.class);
@@ -76,9 +80,6 @@ public class AlarmSoundService extends Service {
     intent.setAction(ACTION_STOP);
     try {
       context.stopService(intent);
-    } catch (Exception ignored) {}
-    try {
-      context.startService(intent);
     } catch (Exception ignored) {}
   }
 
@@ -118,7 +119,8 @@ public class AlarmSoundService extends Service {
     if (ACTION_SNOOZE.equals(action)) {
       String targetId = (intentAlarmId != null && !intentAlarmId.isEmpty())
           ? intentAlarmId : currentAlarmId;
-      long targetMs = System.currentTimeMillis() + currentSnoozeMinutes * 60000L;
+      int safeMinutes = clampSnoozeMinutes(currentSnoozeMinutes);
+      long targetMs = System.currentTimeMillis() + safeMinutes * 60000L;
       isRunning = false;
       activeAlarmId = null;
       stopPlaybackAndVibration();
@@ -169,7 +171,7 @@ public class AlarmSoundService extends Service {
     if (settings != null) {
       currentVolume = Math.max(10, Math.min(100, settings.optInt("volume", 80)));
       currentVibrate = settings.optBoolean("vibrate", true);
-      currentSnoozeMinutes = Math.max(1, settings.optInt("snoozeMinutes", 5));
+      currentSnoozeMinutes = clampSnoozeMinutes(settings.optInt("snoozeMinutes", 5));
     }
 
     JSONArray alarms = root.optJSONArray("alarms");
@@ -325,11 +327,11 @@ public class AlarmSoundService extends Service {
         .setStyle(bigTextStyle)
         .setPriority(NotificationCompat.PRIORITY_MAX)
         .setCategory(NotificationCompat.CATEGORY_ALARM)
-        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .setVisibility(Notification.VISIBILITY_PUBLIC)
         .setOngoing(true)
         .setAutoCancel(false)
         .setContentIntent(contentPi)
-        .addAction(0, "Báo lại " + currentSnoozeMinutes + "p", snoozePi)
+        .addAction(0, "Báo lại " + clampSnoozeMinutes(currentSnoozeMinutes) + "p", snoozePi)
         .addAction(0, "Tắt", dismissPi);
 
     if (fromOutside) {
