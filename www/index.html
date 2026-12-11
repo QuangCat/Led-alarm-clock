@@ -1,0 +1,2195 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#000000" />
+<title>LED Alarm Clock</title>
+<style>
+:root{--bg:#000;--surface:#0a0a0a;--border:#16331b;--on:#00ff41;--glow:rgba(0,255,65,.35);--off:#06180a;--t1:#00ff41;--t2:#00b32d;--t3:#1b5e2a;--danger:#ff3b30;--bright:1}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+input[type=text]{user-select:text;-webkit-user-select:text}
+html,body{width:100%;height:100%;background:var(--bg);color:var(--t1);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;overflow:hidden}
+#app,.screen{--pt:max(10px,env(safe-area-inset-top));--pb:max(8px,env(safe-area-inset-bottom));max-width:520px;margin:0 auto;padding:var(--pt) 16px var(--pb);background:var(--bg)}
+#dim{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:200}
+#app{width:100%;height:100dvh;min-height:100%;display:flex;flex-direction:column;justify-content:space-between;gap:8px}
+.top-bar{display:flex;justify-content:space-between;align-items:center;min-height:38px;flex-shrink:0;gap:10px}
+.app-title{font-size:13px;font-weight:700;letter-spacing:1.8px;text-transform:uppercase;color:var(--t2);white-space:nowrap}
+.top-controls{display:inline-flex;align-items:center;gap:6px;flex-shrink:0}
+.icon-cal-btn{appearance:none;-webkit-appearance:none;width:32px;height:30px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--t1);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;touch-action:manipulation;position:relative;z-index:5}
+.icon-cal-btn:active{border-color:var(--on);background:#041207}
+.icon-cal-btn svg{width:16px;height:16px;display:block}
+.badge{appearance:none;-webkit-appearance:none;font-size:12px;font-weight:700;letter-spacing:1px;color:var(--t1);border:1px solid var(--border);padding:6px 13px;border-radius:6px;background:var(--surface);cursor:pointer;flex-shrink:0;touch-action:manipulation;position:relative;z-index:5}
+.badge:active{border-color:var(--on);background:#041207}
+
+/* Bảng gộp báo thức & đồng hồ đếm ngược */
+.alarm-setup-bar{display:flex;flex-direction:column;justify-content:center;align-items:stretch;flex-shrink:0;padding:2px 0;position:relative;z-index:5}
+.unified-panel{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:14px;background:var(--surface);box-shadow:0 0 14px rgba(0,255,65,.06);transition:border-color .15s ease,box-shadow .15s ease}
+.unified-panel.is-on{border-color:var(--on);box-shadow:0 0 16px var(--glow)}
+.unified-info{min-width:0;display:flex;flex-direction:column;justify-content:center;gap:3px;cursor:pointer}
+.unified-date{font-size:13px;font-weight:700;letter-spacing:.3px;color:var(--on);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.unified-panel:not(.is-on) .unified-date{color:var(--t2)}
+.unified-note{font-size:12px;font-weight:500;color:var(--t2);line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.unified-panel:not(.is-on) .unified-note{color:var(--t3)}
+.unified-countdown{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 6px;border-left:1px solid var(--border);border-right:1px solid var(--border);min-width:86px;flex-shrink:0}
+.unified-countdown.is-hidden{display:none}
+.unified-cd-label{font-size:10px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:var(--t2);line-height:1.1}
+.unified-cd-time{font-size:17px;font-weight:700;letter-spacing:1px;color:var(--on);font-variant-numeric:tabular-nums;text-shadow:0 0 10px var(--glow);margin-top:2px;line-height:1.15}
+.unified-controls{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;flex-shrink:0}
+.btn-alarm-icon-only{appearance:none;-webkit-appearance:none;width:44px;height:32px;border:1px solid var(--on);border-radius:10px;background:#041207;color:var(--on);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation;box-shadow:0 0 10px rgba(0,255,65,.12)}
+.btn-alarm-icon-only:active{background:var(--on);color:#000}
+.btn-alarm-icon-only svg{width:17px;height:17px;display:block}
+.switch-oneway{width:44px;height:24px}
+.switch-oneway .slider:before{height:16px;width:16px;left:3px;bottom:3px}
+.switch-oneway input:checked+.slider:before{transform:translateX(20px)}
+.switch-oneway input:not(:checked)+.slider{cursor:not-allowed;opacity:.65}
+
+.clock-center{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:clamp(10px,2vh,18px);padding:4px 0;transform:translateY(-76px);pointer-events:none}
+.led-wrap{width:min(94%,440px);display:flex;align-items:flex-end;justify-content:center;gap:6px}
+.led-main{display:flex;align-items:center;justify-content:center;gap:2%;flex:0 0 74%;min-width:0}
+.led-sec{display:flex;align-items:center;justify-content:center;gap:2%;flex:0 0 22%;min-width:0;padding-bottom:4px}
+.led-digit{flex:1 1 0;width:0;min-width:0;height:auto;aspect-ratio:60/104;display:block;overflow:visible}
+.led-colon{flex:0 0 7%;width:7%;min-width:0;height:auto;aspect-ratio:20/104;display:block}
+.seg{fill:var(--off)}
+.seg.on{fill:var(--on)}
+.ampm{font-size:12px;font-weight:700;letter-spacing:1.5px;min-height:16px;text-align:center}
+.date{font-size:clamp(14px,3.9vw,18px);font-weight:500;letter-spacing:.8px;color:var(--t2);text-align:center}
+.btn{appearance:none;border:1px solid var(--on);background:#041207;color:var(--on);font-size:14px;font-weight:700;min-height:44px;padding:10px 14px;border-radius:10px;cursor:pointer;display:flex;align-items:center;justify-content:center;letter-spacing:.3px}
+.btn:active{background:var(--on);color:#000}
+.btn-2{border-color:var(--border);background:var(--surface);color:var(--t2)}
+.btn-2:active{border-color:var(--on);color:var(--on);background:#041207}
+.btn-danger{border-color:var(--danger);background:#1a0504;color:var(--danger)}
+.btn-danger:active{background:var(--danger);color:#000}
+.ad-banner-slot{width:100%;min-height:50px;height:auto;flex-shrink:0;display:flex;align-items:center;justify-content:center;overflow:visible}
+.ad-banner-slot:empty{min-height:50px}
+.screen{position:fixed;inset:0;z-index:50;display:none;flex-direction:column}
+.screen.active{display:flex}
+#alarms-list-screen.active{padding-bottom:clamp(150px,22vh,210px)}
+#alarms-list-screen.active .screen-body{flex:0 0 auto;overflow-y:auto;max-height:45vh}
+#alarms-list-screen.active .screen-foot{padding-top:38px}
+#alarm-editor-screen.active .screen-body{flex:0 0 auto;overflow-y:auto;padding-bottom:8px}
+#alarm-editor-screen.active .screen-foot{padding-top:12px}
+.screen-header{display:flex;justify-content:space-between;align-items:center;padding:8px 0 16px;border-bottom:1px solid var(--border);gap:10px}
+.screen-title{font-size:18px;font-weight:700}
+.header-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.btn-close{background:transparent;border:1px solid var(--border);color:var(--t2);padding:8px 14px;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer}
+.screen-body{flex:1;overflow-y:auto;padding:16px 0;display:flex;flex-direction:column;gap:14px}
+.screen-foot{padding-top:10px}
+.screen-foot .btn{width:100%}
+.alarm-card{border:1px solid var(--border);background:var(--surface);border-radius:10px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.alarm-card.disabled{opacity:.48}
+.alarm-main{flex:1;cursor:pointer;min-width:0}
+.alarm-time{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}
+.alarm-meta{font-size:13px;color:var(--t2);margin-top:6px}
+.alarm-actions{display:flex;align-items:center;gap:10px}
+.switch{position:relative;display:inline-block;width:50px;height:28px;flex-shrink:0}
+.switch input{opacity:0;width:0;height:0}
+.slider{position:absolute;cursor:pointer;inset:0;background:#0b1f10;border:1px solid var(--border);border-radius:28px}
+.slider:before{position:absolute;content:"";height:20px;width:20px;left:3px;bottom:3px;background:var(--t3);border-radius:50%;transition:transform .16s ease,background-color .16s ease}
+.switch input:checked+.slider{background:#062b10;border-color:var(--on)}
+.switch input:checked+.slider:before{transform:translateX(22px);background:var(--on)}
+.btn-del{background:transparent;border:1px solid #3a1210;color:var(--danger);width:34px;height:34px;border-radius:8px;font-size:18px;font-weight:700;cursor:pointer}
+.form-group{display:flex;flex-direction:column;gap:8px;background:var(--surface);border:1px solid var(--border);padding:14px;border-radius:10px}
+.form-label{font-size:13px;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.8px}
+.time-row{display:flex;align-items:center;justify-content:center;gap:12px;padding:8px 0}
+.time-select{background:#000;color:var(--on);border:1px solid var(--on);border-radius:8px;font-size:34px;font-weight:700;padding:10px 16px;text-align:center;appearance:none;-webkit-appearance:none;cursor:pointer}
+.time-sep{font-size:32px;font-weight:700;color:var(--on)}
+.days-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.day-btn{background:#000;border:1px solid var(--border);color:var(--t3);padding:10px 0;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer}
+.day-btn.selected{border-color:var(--on);background:#062b10;color:var(--on)}
+.field{width:100%;background:#000;color:var(--t1);border:1px solid var(--border);border-radius:8px;padding:12px;font-size:16px;outline:none}
+.field:focus{border-color:var(--on)}
+.sound-row{display:flex;gap:8px}
+.sound-row .btn{padding:0 16px;white-space:nowrap;font-size:13px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.desc{font-size:12px;color:var(--t3);margin-top:2px}
+.range{width:100%;accent-color:var(--on);margin-top:8px}
+.seg-control{display:flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.seg-btn{background:#000;color:var(--t3);border:none;padding:8px 14px;font-size:13px;font-weight:700;cursor:pointer}
+.seg-btn.active{background:#062b10;color:var(--on)}
+.empty{text-align:center;color:var(--t3);padding:36px 16px;font-size:14px;border:1px dashed var(--border);border-radius:10px}
+
+/* Màn hình báo thức tối giản LED */
+#minimal-alarm-screen{z-index:120;width:100%;height:100dvh;min-height:100%;background:#000;color:var(--on)}
+#minimal-alarm-screen .minimal-wrap{width:100%;height:100%;display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:max(14px,env(safe-area-inset-top)) 4px max(18px,env(safe-area-inset-bottom))}
+#minimal-alarm-screen .minimal-pill{display:inline-flex;align-items:center;justify-content:center;padding:8px 20px;border:1px solid var(--border);border-radius:999px;background:var(--surface);font-size:13px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;color:var(--t2);margin-top:6px}
+#minimal-alarm-screen .minimal-center{flex:1;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:8px;padding:12px 0}
+#minimal-alarm-screen .minimal-time{font-size:clamp(46px,13vw,64px);font-weight:700;line-height:1.05;color:var(--on);letter-spacing:1px;text-shadow:0 0 18px var(--glow);font-variant-numeric:tabular-nums}
+#minimal-alarm-screen .minimal-label{font-size:18px;font-weight:700;color:var(--on);margin-top:6px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#minimal-alarm-screen .minimal-sound{font-size:14px;font-weight:500;color:var(--t2);max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#minimal-alarm-screen .minimal-actions{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:10px;flex-shrink:0}
+#minimal-alarm-screen .minimal-btn{width:100%;height:50px;border-radius:14px;font-size:15px;font-weight:700;letter-spacing:.2px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:transform .12s ease,background-color .15s ease,border-color .15s ease}
+#minimal-alarm-screen .minimal-btn:active{transform:scale(.98)}
+#minimal-alarm-screen .minimal-btn-snooze{background:var(--surface);border:1px solid var(--on);color:var(--on)}
+#minimal-alarm-screen .minimal-btn-snooze:active{background:var(--on);color:#000}
+#minimal-alarm-screen .minimal-btn-dismiss{background:#120505;border:1px solid #5a1816;color:var(--danger)}
+#minimal-alarm-screen .minimal-btn-dismiss:active{background:var(--danger);border-color:var(--danger);color:#000}
+
+/* Bảng chọn màu màn hình LED trong Cài đặt */
+.led-theme-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:4px}
+.led-theme-btn{appearance:none;-webkit-appearance:none;background:#000;border:1px solid var(--border);border-radius:10px;padding:8px 6px;display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;color:var(--t2);transition:border-color .15s ease,background-color .15s ease,transform .12s ease}
+.led-theme-btn:active{transform:scale(.98)}
+.led-theme-swatch{width:24px;height:24px;border-radius:50%;background:var(--swatch,#00ff41);box-shadow:0 0 10px var(--swatch-glow,rgba(0,255,65,.35));border:1px solid rgba(255,255,255,.22)}
+.led-theme-name{font-size:11px;font-weight:700;line-height:1.2;text-align:center;color:var(--t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.led-theme-btn.active{border-color:var(--on);background:var(--surface);box-shadow:0 0 0 1px var(--on) inset}
+.led-theme-btn.active .led-theme-name{color:var(--on)}
+
+/* Bộ chọn lịch tối giản */
+.cal-overlay{position:fixed;inset:0;z-index:95;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.84)}
+.cal-overlay.active{display:flex}
+.cal-sheet{width:100%;max-width:360px;background:#000;border:1px solid var(--border);border-radius:12px;overflow:hidden;box-shadow:0 0 24px var(--glow)}
+.cal-header-box{background:var(--surface);border-bottom:1px solid var(--border);padding:14px 18px}
+.cal-year-line{font-size:13px;font-weight:700;color:var(--t2);letter-spacing:.8px}
+.cal-picked-line{font-size:26px;font-weight:700;color:var(--on);margin-top:4px;line-height:1.15}
+.cal-month-bar{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--border)}
+.cal-month-label{font-size:14px;font-weight:700;color:var(--t1)}
+.cal-nav-btn{appearance:none;-webkit-appearance:none;width:34px;height:34px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--on);font-size:18px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.cal-nav-btn:active{border-color:var(--on);background:#041207}
+.cal-weekdays,.cal-days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;padding:8px 12px}
+.cal-weekdays{padding-bottom:4px}
+.cal-wd{text-align:center;font-size:11px;font-weight:700;color:var(--t3);padding:4px 0}
+.cal-day-btn{appearance:none;-webkit-appearance:none;position:relative;height:38px;border:1px solid transparent;border-radius:999px;background:transparent;color:var(--t1);font-size:13px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.cal-day-btn:active{border-color:var(--on)}
+.cal-day-btn.muted{color:var(--t3);opacity:.45}
+.cal-day-btn.today{border-color:var(--t2);color:var(--on)}
+.cal-day-btn.selected{background:var(--on);color:#000;font-weight:700}
+.cal-day-btn.has-event::after{content:"";position:absolute;bottom:4px;width:4px;height:4px;border-radius:50%;background:var(--on)}
+.cal-day-btn.selected.has-event::after{background:#000}
+.cal-foot-actions{display:flex;justify-content:space-between;align-items:center;padding:10px 14px 12px;border-top:1px solid var(--border)}
+.cal-right-actions{display:inline-flex;align-items:center;gap:14px}
+.cal-act-btn{appearance:none;-webkit-appearance:none;background:transparent;border:none;color:var(--on);font-size:13px;font-weight:700;letter-spacing:.8px;padding:6px 8px;cursor:pointer;border-radius:6px}
+.cal-act-btn.danger{color:var(--danger)}
+.cal-act-btn.muted-btn{color:var(--t2)}
+.cal-act-btn:active{background:var(--surface)}
+
+.cal-detail-box{padding:14px;display:flex;flex-direction:column;gap:12px}
+.cal-detail-top{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--border);padding-bottom:10px}
+.cal-detail-date{font-size:15px;font-weight:700;color:var(--on)}
+.cal-icon-field-row{display:flex;align-items:center;gap:8px}
+.cal-field-ic{width:20px;height:20px;color:var(--t2);flex-shrink:0;display:inline-flex;align-items:center;justify-content:center}
+.cal-field-ic svg{width:17px;height:17px;display:block}
+.cal-note-meta{display:flex;justify-content:flex-end;font-size:11px;color:var(--t3);margin-top:-4px}
+.cal-detail-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:4px}
+</style>
+</head>
+<body>
+<div id="dim"></div>
+<main id="app">
+  <header class="top-bar">
+    <div class="app-title">LED ALARM CLOCK</div>
+    <div class="top-controls">
+      <button id="btn-open-calendar" type="button" class="icon-cal-btn" aria-label="Lịch" title="Lịch">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="18" rx="2"></rect>
+          <path d="M16 2v4"></path>
+          <path d="M8 2v4"></path>
+          <path d="M3 10h18"></path>
+        </svg>
+      </button>
+      <button id="format-indicator" type="button" class="badge" aria-label="Chuyển đổi định dạng giờ 24H hoặc 12H">24H</button>
+    </div>
+  </header>
+  <div class="alarm-setup-bar">
+    <div id="unified-alarm-panel" class="unified-panel" role="region" aria-label="Bảng thông báo và đếm ngược báo thức">
+      <div id="unified-alarm-info" class="unified-info">
+        <div id="unified-alarm-date" class="unified-date">Chưa bật báo thức</div>
+        <div id="unified-alarm-note" class="unified-note">Chạm vào biểu tượng đồng hồ để cài đặt</div>
+      </div>
+      <div id="unified-countdown-wrap" class="unified-countdown is-hidden" aria-live="off">
+        <div class="unified-cd-label">Còn</div>
+        <div id="unified-countdown-text" class="unified-cd-time">--:--</div>
+      </div>
+      <div class="unified-controls">
+        <button id="btn-open-alarms" type="button" class="btn-alarm-icon-only" aria-label="Cài báo thức" title="Cài báo thức">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="13" r="8"></circle>
+            <path d="M12 9v4l2.5 2.5"></path>
+            <path d="M5 3L2 6"></path>
+            <path d="M22 6l-3-3"></path>
+          </svg>
+        </button>
+        <label class="switch switch-oneway" title="Gạt tắt báo thức">
+          <input id="quick-alarm-switch" type="checkbox" aria-label="Gạt tắt báo thức" />
+          <span class="slider"></span>
+        </label>
+      </div>
+    </div>
+  </div>
+  <section class="clock-center" aria-label="Đồng hồ LED">
+    <div id="ampm" class="ampm"></div>
+    <div class="led-wrap">
+      <div class="led-main">
+        <svg id="digit-h1" class="led-digit" viewBox="0 0 60 104"></svg>
+        <svg id="digit-h2" class="led-digit" viewBox="0 0 60 104"></svg>
+        <svg class="led-colon" viewBox="0 0 20 104"><circle cx="10" cy="34" r="5.5" class="seg on"></circle><circle cx="10" cy="70" r="5.5" class="seg on"></circle></svg>
+        <svg id="digit-m1" class="led-digit" viewBox="0 0 60 104"></svg>
+        <svg id="digit-m2" class="led-digit" viewBox="0 0 60 104"></svg>
+      </div>
+      <div class="led-sec">
+        <svg id="digit-s1" class="led-digit" viewBox="0 0 60 104"></svg>
+        <svg id="digit-s2" class="led-digit" viewBox="0 0 60 104"></svg>
+      </div>
+    </div>
+    <div id="date-display" class="date">--</div>
+  </section>
+  <div id="ad-banner-container" class="ad-banner-slot" aria-label="Vùng quảng cáo"></div>
+</main>
+
+<!-- Màn hình báo thức tối giản LED -->
+<section id="minimal-alarm-screen" class="screen" aria-label="Màn hình báo thức tối giản">
+  <div class="minimal-wrap">
+    <div class="minimal-pill">BÁO THỨC ĐANG REO</div>
+
+    <div class="minimal-center" role="dialog" aria-modal="true" aria-labelledby="alarmTimeText">
+      <div id="alarmTimeText" class="minimal-time">--:--</div>
+      <div id="alarmLabelText" class="minimal-label">Báo thức</div>
+      <div id="alarmSoundText" class="minimal-sound">Âm thanh: Tiếng Bíp Tiêu Chuẩn</div>
+    </div>
+
+    <div class="minimal-actions">
+      <button id="btnSnooze5" type="button" class="minimal-btn minimal-btn-snooze">
+        Báo lại 5 phút
+      </button>
+      <button id="btnDismiss" type="button" class="minimal-btn minimal-btn-dismiss">
+        Tắt báo thức
+      </button>
+    </div>
+  </div>
+</section>
+
+<section id="alarms-list-screen" class="screen" aria-label="Danh sách báo thức">
+  <div class="screen-header">
+    <h2 class="screen-title">Danh sách báo thức</h2>
+    <div class="header-actions">
+      <button id="btn-open-settings" type="button" class="btn-close">Cài đặt</button>
+      <button type="button" class="btn-close" data-close="alarms-list-screen">Đóng</button>
+    </div>
+  </div>
+  <div id="alarms-list" class="screen-body"></div>
+  <div class="screen-foot"><button id="btn-list-add" type="button" class="btn">+ Thêm báo thức mới</button></div>
+</section>
+
+<section id="alarm-editor-screen" class="screen" aria-label="Thiết lập báo thức">
+  <div class="screen-header"><h2 id="editor-title" class="screen-title">Thêm báo thức</h2><button type="button" class="btn-close" data-close="alarm-editor-screen">Hủy</button></div>
+  <div class="screen-body">
+    <div class="form-group">
+      <label class="form-label">Chọn giờ và phút</label>
+      <div class="time-row">
+        <select id="edit-hour" class="time-select" aria-label="Giờ"></select><span class="time-sep">:</span><select id="edit-minute" class="time-select" aria-label="Phút"></select>
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Lặp lại theo ngày trong tuần</label>
+      <div id="days-selector" class="days-grid">
+        <button type="button" class="day-btn" data-day="1">T2</button><button type="button" class="day-btn" data-day="2">T3</button><button type="button" class="day-btn" data-day="3">T4</button><button type="button" class="day-btn" data-day="4">T5</button><button type="button" class="day-btn" data-day="5">T6</button><button type="button" class="day-btn" data-day="6">T7</button><button type="button" class="day-btn" data-day="0">CN</button>
+      </div>
+      <div id="repeat-hint" class="desc"></div>
+    </div>
+    <div class="form-group">
+      <label for="edit-sound" class="form-label">Âm thanh báo thức</label>
+      <div class="sound-row">
+        <select id="edit-sound" class="field">
+          <option value="beep">Tiếng Bíp Tiêu Chuẩn</option>
+          <option value="chime">Chuông Kép Điện Tử</option>
+          <option value="pulse">Nhịp Nhanh Khẩn Cấp</option>
+          <option value="classic">Sóng Vuông Cổ Điển</option>
+          <option value="alert_siren">Alert Siren</option>
+          <option value="vintage_beeps">Vintage Beeps</option>
+          <option value="classic_radio">Classic Radio Alarm</option>
+          <option value="rooster">Rooster</option>
+          <option value="birds">Birds</option>
+          <option value="fast_beeps">Fast Beeps</option>
+          <option value="music_box">Music Box</option>
+          <option value="vintage_double_beeps">Vintage Double Beeps</option>
+          <option value="zen">Zen</option>
+          <option value="piano">Piano</option>
+          <option value="pop">Pop</option>
+          <option value="chimes">Chimes</option>
+          <option value="phone_dialing">Phone Dialing</option>
+          <option value="bongoes">Bongoes</option>
+        </select>
+        <button id="btn-test-sound" type="button" class="btn btn-2">Nghe thử</button>
+      </div>
+    </div>
+    <div class="form-group">
+      <label for="edit-label" class="form-label">Nhãn báo thức</label>
+      <input id="edit-label" type="text" class="field" maxlength="120" placeholder="Ví dụ: Thức dậy đi làm" />
+    </div>
+  </div>
+  <div class="screen-foot"><button id="btn-save-alarm" type="button" class="btn">Lưu báo thức</button></div>
+</section>
+
+<section id="settings-screen" class="screen" aria-label="Cài đặt">
+  <div class="screen-header"><h2 class="screen-title">Cài đặt</h2><button type="button" class="btn-close" data-close="settings-screen">Xong</button></div>
+  <div class="screen-body">
+    <div class="form-group"><div class="row">
+      <div><div class="form-label">Định dạng giờ</div><div class="desc">Mặc định 24 giờ</div></div>
+      <div class="seg-control"><button type="button" id="btn-fmt-24" class="seg-btn">24H</button><button type="button" id="btn-fmt-12" class="seg-btn">12H</button></div>
+    </div></div>
+    <div class="form-group">
+      <div class="form-label">Màu sắc màn hình LED</div>
+      <div id="led-theme-grid" class="led-theme-grid" role="radiogroup" aria-label="Màu sắc màn hình LED">
+        <button type="button" class="led-theme-btn" data-led-theme="green" style="--swatch:#00ff41;--swatch-glow:rgba(0,255,65,.35)">
+          <span class="led-theme-swatch"></span>
+          <span class="led-theme-name">Xanh lá</span>
+        </button>
+        <button type="button" class="led-theme-btn" data-led-theme="cyan" style="--swatch:#00f0ff;--swatch-glow:rgba(0,240,255,.35)">
+          <span class="led-theme-swatch"></span>
+          <span class="led-theme-name">Xanh cyan</span>
+        </button>
+        <button type="button" class="led-theme-btn" data-led-theme="orange" style="--swatch:#ff8800;--swatch-glow:rgba(255,136,0,.35)">
+          <span class="led-theme-swatch"></span>
+          <span class="led-theme-name">Cam</span>
+        </button>
+        <button type="button" class="led-theme-btn" data-led-theme="red" style="--swatch:#ff2a3c;--swatch-glow:rgba(255,42,60,.35)">
+          <span class="led-theme-swatch"></span>
+          <span class="led-theme-name">Đỏ</span>
+        </button>
+        <button type="button" class="led-theme-btn" data-led-theme="purple" style="--swatch:#b84dff;--swatch-glow:rgba(184,77,255,.35)">
+          <span class="led-theme-swatch"></span>
+          <span class="led-theme-name">Tím</span>
+        </button>
+        <button type="button" class="led-theme-btn" data-led-theme="white" style="--swatch:#f5f7fa;--swatch-glow:rgba(245,247,250,.35)">
+          <span class="led-theme-swatch"></span>
+          <span class="led-theme-name">Trắng</span>
+        </button>
+        <button type="button" class="led-theme-btn" data-led-theme="yellow" style="--swatch:#ffd400;--swatch-glow:rgba(255,212,0,.35)">
+          <span class="led-theme-swatch"></span>
+          <span class="led-theme-name">Vàng</span>
+        </button>
+        <button type="button" class="led-theme-btn" data-led-theme="pink" style="--swatch:#ff4da6;--swatch-glow:rgba(255,77,166,.35)">
+          <span class="led-theme-swatch"></span>
+          <span class="led-theme-name">Hồng</span>
+        </button>
+      </div>
+    </div>
+    <div class="form-group">
+      <div class="row"><div class="form-label">Âm lượng báo thức</div><div id="volume-label" class="form-label"></div></div>
+      <input id="setting-volume" type="range" min="10" max="100" step="5" class="range" />
+    </div>
+    <div class="form-group"><div class="row">
+      <div><div class="form-label">Rung khi báo thức</div><div class="desc">Bộ rung của thiết bị Android</div></div>
+      <label class="switch"><input id="setting-vibrate" type="checkbox" /><span class="slider"></span></label>
+    </div></div>
+    <div class="form-group">
+      <div class="row"><div><div class="form-label">Độ sáng cố định</div><div class="desc">Giữ độ sáng ổn định trên màn hình LED</div></div><div id="brightness-label" class="form-label"></div></div>
+      <input id="setting-brightness" type="range" min="25" max="100" step="5" class="range" />
+    </div>
+  </div>
+</section>
+
+<!-- Lịch chọn ngày + giờ + ghi chú tối giản -->
+<div id="calendar-overlay" class="cal-overlay" aria-label="Lịch">
+  <div id="cal-grid-view" class="cal-sheet" role="dialog" aria-modal="true">
+    <div class="cal-header-box">
+      <div id="cal-year-text" class="cal-year-line">2026</div>
+      <div id="cal-picked-text" class="cal-picked-line">--</div>
+    </div>
+    <div class="cal-month-bar">
+      <button id="cal-prev-month" type="button" class="cal-nav-btn" aria-label="Tháng trước">&lsaquo;</button>
+      <div id="cal-month-label" class="cal-month-label"></div>
+      <button id="cal-next-month" type="button" class="cal-nav-btn" aria-label="Tháng sau">&rsaquo;</button>
+    </div>
+    <div class="cal-weekdays">
+      <div class="cal-wd">T2</div><div class="cal-wd">T3</div><div class="cal-wd">T4</div><div class="cal-wd">T5</div><div class="cal-wd">T6</div><div class="cal-wd">T7</div><div class="cal-wd">CN</div>
+    </div>
+    <div id="cal-days-grid" class="cal-days"></div>
+    <div class="cal-foot-actions">
+      <button id="cal-btn-clear" type="button" class="cal-act-btn danger">XÓA</button>
+      <div class="cal-right-actions">
+        <button id="cal-btn-cancel" type="button" class="cal-act-btn muted-btn">HỦY</button>
+        <button id="cal-btn-ok" type="button" class="cal-act-btn">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="cal-detail-view" class="cal-sheet" style="display:none" role="dialog" aria-modal="true">
+    <div class="cal-detail-box">
+      <div class="cal-detail-top">
+        <div id="cal-detail-date" class="cal-detail-date">--</div>
+        <button id="cal-back-grid" type="button" class="cal-nav-btn" aria-label="Quay lại lịch">&lsaquo;</button>
+      </div>
+      <div class="cal-icon-field-row">
+        <span class="cal-field-ic" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M12 7v5l3 2"></path>
+          </svg>
+        </span>
+        <div class="time-row" style="padding:0;flex:1">
+          <select id="cal-hour" class="time-select" style="font-size:26px;padding:6px 12px" aria-label="Giờ"></select>
+          <span class="time-sep" style="font-size:24px">:</span>
+          <select id="cal-minute" class="time-select" style="font-size:26px;padding:6px 12px" aria-label="Phút"></select>
+        </div>
+      </div>
+      <div class="cal-icon-field-row">
+        <span class="cal-field-ic" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20h9"></path>
+            <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
+          </svg>
+        </span>
+        <input id="cal-note" type="text" class="field" maxlength="120" aria-label="Ghi chú" />
+      </div>
+      <div class="cal-note-meta"><span id="cal-note-count">0/120</span></div>
+      <div class="cal-detail-actions">
+        <button id="cal-detail-cancel" type="button" class="btn btn-2">HỦY</button>
+        <button id="cal-detail-save" type="button" class="btn">OK</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  const KEYS = {
+    ALARMS: "led_alarm_clock_alarms_v1",
+    SETTINGS: "led_alarm_clock_settings_v1",
+    META: "led_alarm_clock_meta_v1"
+  };
+  const DEFAULTS = { is24Hour: true, volume: 80, vibrate: true, brightness: 100, snoozeMinutes: 5 };
+  const LED_THEME_KEY = "led_alarm_clock_led_theme_v1";
+  const DEFAULT_LED_THEME = "green";
+  const LED_THEMES = {
+    green:  { on: "#00ff41", glow: "rgba(0,255,65,.35)",   t1: "#00ff41", t2: "#00b32d", t3: "#1b5e2a", border: "#16331b", off: "#06180a" },
+    cyan:   { on: "#00f0ff", glow: "rgba(0,240,255,.35)",  t1: "#00f0ff", t2: "#00a8b8", t3: "#12535c", border: "#123238", off: "#05161a" },
+    orange: { on: "#ff8800", glow: "rgba(255,136,0,.35)",  t1: "#ff8800", t2: "#c46600", t3: "#5e3308", border: "#361e09", off: "#170c03" },
+    red:    { on: "#ff2a3c", glow: "rgba(255,42,60,.35)",   t1: "#ff2a3c", t2: "#c21d2b", t3: "#5e1118", border: "#360c10", off: "#170406" },
+    purple: { on: "#b84dff", glow: "rgba(184,77,255,.35)", t1: "#b84dff", t2: "#8832c4", t3: "#421961", border: "#27103b", off: "#10061a" },
+    white:  { on: "#f5f7fa", glow: "rgba(245,247,250,.35)",t1: "#f5f7fa", t2: "#b8c0cc", t3: "#565d68", border: "#2c3138", off: "#121417" },
+    yellow: { on: "#ffd400", glow: "rgba(255,212,0,.35)",  t1: "#ffd400", t2: "#c4a200", t3: "#5e4e08", border: "#362d09", off: "#171303" },
+    pink:   { on: "#ff4da6", glow: "rgba(255,77,166,.35)", t1: "#ff4da6", t2: "#c4357c", t3: "#5e193b", border: "#360e22", off: "#17050e" }
+  };
+  const SOUNDS = [
+    "beep", "chime", "pulse", "classic",
+    "alert_siren", "vintage_beeps", "classic_radio", "rooster",
+    "birds", "fast_beeps", "music_box", "vintage_double_beeps",
+    "zen", "piano", "pop", "chimes",
+    "phone_dialing", "bongoes"
+  ];
+  const SOUND_NAMES = {
+    beep: "Tiếng Bíp Tiêu Chuẩn",
+    chime: "Chuông Kép Điện Tử",
+    pulse: "Nhịp Nhanh Khẩn Cấp",
+    classic: "Sóng Vuông Cổ Điển",
+    alert_siren: "Alert Siren",
+    vintage_beeps: "Vintage Beeps",
+    classic_radio: "Classic Radio Alarm",
+    rooster: "Rooster",
+    birds: "Birds",
+    fast_beeps: "Fast Beeps",
+    music_box: "Music Box",
+    vintage_double_beeps: "Vintage Double Beeps",
+    zen: "Zen",
+    piano: "Piano",
+    pop: "Pop",
+    chimes: "Chimes",
+    phone_dialing: "Phone Dialing",
+    bongoes: "Bongoes"
+  };
+  const DAY_SHORT = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+  const DAY_FULL = ["Chủ Nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
+  const CATCH_UP_MS = 2 * 60 * 1000;
+  const SNOOZE_CATCH_UP_MS = 10 * 60 * 1000;
+  const JS_RING_MAX_MS = 2 * 60 * 1000;
+  const MAX_LABEL_LEN = 120;
+  const PANEL_NOTE_MAX_CHARS = 30;
+
+  const state = {
+    alarms: [],
+    settings: { ...DEFAULTS },
+    ledTheme: DEFAULT_LED_THEME,
+    meta: { localUpdatedAt: 0 },
+    editorSnapshot: null,
+    editingId: null,
+    ringingAlarmId: null,
+    ringingFromOutside: false,
+    ringingJs: false
+  };
+  const $ = (id) => document.getElementById(id);
+  const pad2 = (n) => String(n).padStart(2, "0");
+  const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+  const isRepeating = (alarm) => Array.isArray(alarm.days) && alarm.days.length > 0;
+  const findAlarm = (id) => state.alarms.find((a) => a.id === id) || null;
+  const normalizeSoundId = (raw) => {
+    const s = typeof raw === "string" ? raw.trim().toLowerCase().replace(/\.wav$/, "") : "";
+    return SOUNDS.includes(s) ? s : "beep";
+  };
+  const getSoundDisplayName = (raw) => {
+    const sid = normalizeSoundId(raw);
+    return SOUND_NAMES[sid] || sid;
+  };
+
+  function truncatePanelNote(rawText) {
+    const clean = typeof rawText === "string" ? rawText.trim().replace(/\s+/g, " ") : "";
+    if (!clean) return "";
+    if (clean.length <= PANEL_NOTE_MAX_CHARS) return clean;
+    return clean.slice(0, PANEL_NOTE_MAX_CHARS).trimEnd() + "...";
+  }
+
+  function formatCountdownClock(diffMs) {
+    const totalSec = Math.max(0, Math.ceil(diffMs / 1000));
+    const hrs = Math.floor(totalSec / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+    if (hrs > 0) return `${pad2(hrs)}:${pad2(mins)}:${pad2(secs)}`;
+    return `${pad2(mins)}:${pad2(secs)}`;
+  }
+
+  function toIsoDate(d) {
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  }
+
+  function parseIsoDate(iso) {
+    if (typeof iso !== "string") return null;
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+    if (!m) return null;
+    const y = Number(m[1]), mo = Number(m[2]), da = Number(m[3]);
+    const dt = new Date(y, mo - 1, da, 0, 0, 0, 0);
+    if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== da) return null;
+    return dt;
+  }
+
+  function computeCalendarTriggerMs(calendarDate, hour, minute) {
+    const base = parseIsoDate(calendarDate);
+    if (!base) return null;
+    base.setHours(hour, minute, 0, 0);
+    return base.getTime();
+  }
+
+  function isCalendarAlarmExpired(alarm, nowMs) {
+    if (!alarm || !alarm.calendarDate || isRepeating(alarm)) return false;
+    if (alarm.snoozeTarget && alarm.snoozeTarget > nowMs) return false;
+    const t = computeCalendarTriggerMs(alarm.calendarDate, alarm.hour, alarm.minute);
+    return !t || t <= nowMs;
+  }
+
+  function purgeExpiredCalendarAlarms(nowMs) {
+    const refMs = typeof nowMs === "number" ? nowMs : Date.now();
+    let changed = false;
+    const next = state.alarms.filter((a) => {
+      if (a && a.calendarDate && !isRepeating(a) && isCalendarAlarmExpired(a, refMs)) {
+        changed = true;
+        return false;
+      }
+      return true;
+    });
+    if (changed) {
+      state.alarms = next;
+      saveAlarms();
+    }
+    return changed;
+  }
+
+  const NativeBridge = {
+    cache: Object.create(null),
+    scheduledReady: false,
+    cmdChain: Promise.resolve(),
+    dirty: false,
+    failed: false,
+    lastFailAt: 0,
+    lastSyncedStamp: null,
+    failCount: 0,
+    lastSyncAt: 0,
+    bootAt: Date.now(),
+    probed: false,
+    syncing: false,
+    flushQueued: false,
+    retryTimer: null,
+    rev: 0,
+    warned: false,
+    wakeLock: null,
+    brightTimer: null,
+    brightPending: null,
+
+    plugin(name) {
+      const cap = window.Capacitor;
+      if (!cap || typeof cap.isNativePlatform !== "function" || !cap.isNativePlatform()) return null;
+      if (typeof cap.isPluginAvailable === "function" && !cap.isPluginAvailable(name)) return null;
+      if (!(name in this.cache)) {
+        if (cap.Plugins && cap.Plugins[name]) {
+          this.cache[name] = cap.Plugins[name];
+        } else if (typeof cap.registerPlugin === "function") {
+          this.cache[name] = cap.registerPlugin(name);
+        } else {
+          this.cache[name] = null;
+        }
+      }
+      return this.cache[name];
+    },
+
+    available() {
+      return Boolean(this.plugin("AlarmScheduler")) && this.scheduledReady;
+    },
+
+    retryDelay() {
+      return Math.min(300000, 15000 * Math.pow(2, Math.max(0, this.failCount - 1)));
+    },
+
+    holdLateCatchUp() {
+      return Boolean(this.plugin("AlarmScheduler")) && !this.probed && Date.now() - this.bootAt < 15000;
+    },
+
+    canStartSync() {
+      return !this.syncing && !this.flushQueued && !this.dirty;
+    },
+
+    enqueueCommand(fn) {
+      this.cmdChain = this.cmdChain.then(fn, fn).catch(() => {});
+      return this.cmdChain;
+    },
+
+    clearRetryTimer() {
+      if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null; }
+    },
+
+    scheduleRetry() {
+      if (this.retryTimer) return;
+      const wait = Math.max(0, this.lastFailAt + this.retryDelay() - Date.now());
+      this.retryTimer = setTimeout(() => {
+        this.retryTimer = null;
+        if (!this.failed && !this.dirty) return;
+        this.dirty = true;
+        this.startFlush();
+      }, wait);
+    },
+
+    startFlush() {
+      if (this.syncing || this.flushQueued) return;
+      this.clearRetryTimer();
+      this.flushQueued = true;
+      this.enqueueCommand(() => {
+        this.flushQueued = false;
+        return this.flushSync();
+      });
+    },
+
+    requestSync(immediate) {
+      if (!this.plugin("AlarmScheduler")) return;
+      this.rev++;
+      this.dirty = true;
+      if (this.syncing) return;
+      if (this.failed && !immediate) { this.scheduleRetry(); return; }
+      this.startFlush();
+    },
+
+    async flushSync() {
+      const p = this.plugin("AlarmScheduler");
+      if (!p || typeof p.sync !== "function") {
+        this.scheduledReady = false;
+        this.lastSyncedStamp = null;
+        this.probed = true;
+        this.dirty = false;
+        return;
+      }
+      this.syncing = true;
+      let failedNow = false;
+      try {
+        while (this.dirty) {
+          this.dirty = false;
+          this.lastSyncAt = Date.now();
+          let ok = false;
+          let promptMsg = null;
+          try {
+            const payload = buildNativePayload();
+            const stamp = payload.updatedAt;
+            const res = await p.sync(payload);
+            if (!res || typeof res.exact !== "boolean") {
+              promptMsg = "Không nhận được xác nhận quyền báo thức chính xác từ hệ thống.";
+            } else {
+              ok = true;
+              this.failed = false;
+              this.failCount = 0;
+              this.lastFailAt = 0;
+              this.lastSyncedStamp = stamp;
+              this.scheduledReady = res.exact === true;
+              if (res.exact === false) promptMsg = 'Cần cấp quyền "Báo thức & lời nhắc" để báo thức reo đúng giờ.';
+            }
+          } catch (e) {
+            ok = false;
+          }
+          this.probed = true;
+          if (!ok) {
+            this.scheduledReady = false;
+            this.failed = true;
+            this.failCount++;
+            this.lastFailAt = Date.now();
+            this.lastSyncedStamp = null;
+            this.dirty = true;
+            failedNow = true;
+          }
+          if (promptMsg) {
+            try { this.promptExactPermission(p, promptMsg); } catch (e) {}
+          }
+          if (failedNow) break;
+        }
+      } finally {
+        this.syncing = false;
+      }
+      if (failedNow) this.scheduleRetry();
+      else this.clearRetryTimer();
+    },
+
+    promptExactPermission(p, msg) {
+      if (this.warned) return;
+      this.warned = true;
+      if (window.confirm(msg + " Mở cài đặt ngay?")) {
+        if (typeof p.openExactAlarmSettings === "function") {
+          try { p.openExactAlarmSettings(); } catch (e) {}
+        }
+      }
+    },
+
+    async pullAlarms() {
+      const p = this.plugin("AlarmScheduler");
+      if (!p || typeof p.getAlarms !== "function" || this.dirty || this.failed) return false;
+      const rev = this.rev;
+      try {
+        const res = await p.getAlarms();
+        if (rev !== this.rev || this.dirty || !res || !Array.isArray(res.alarms)) return false;
+        return {
+          alarms: res.alarms,
+          updatedAt: typeof res.updatedAt === "number" && isFinite(res.updatedAt) ? res.updatedAt : 0
+        };
+      } catch (e) {
+        return false;
+      }
+    },
+
+    async checkRingingAlarm() {
+      const p = this.plugin("AlarmScheduler");
+      if (!p || typeof p.getRingingAlarm !== "function") return;
+      try {
+        const res = await p.getRingingAlarm();
+        if (res && res.alarm && res.alarm.id) {
+          handleNativeAlarmRinging(res.alarm, Boolean(res.fromOutside || res.pendingMinimal));
+        }
+      } catch (e) {}
+    },
+
+    notifyNativeDismiss(id) {
+      const p = this.plugin("AlarmScheduler");
+      if (!p || typeof p.dismiss !== "function") return;
+      this.rev++;
+      this.enqueueCommand(async () => {
+        try {
+          await p.dismiss({ id });
+        } catch (e) {
+          this.scheduledReady = false;
+          this.lastSyncAt = 0;
+        }
+      });
+    },
+
+    notifyNativeSnooze(id, minutes) {
+      const p = this.plugin("AlarmScheduler");
+      if (!p || typeof p.snooze !== "function") return;
+      this.rev++;
+      this.enqueueCommand(async () => {
+        try {
+          await p.snooze({ id, minutes: minutes || 5 });
+        } catch (e) {
+          this.scheduledReady = false;
+          this.lastSyncAt = 0;
+        }
+      });
+    },
+
+    applyBrightness(percent, immediate) {
+      const dim = (1 - percent / 100).toFixed(2);
+      const p = this.plugin("ScreenBrightness");
+      if (!p || typeof p.setBrightness !== "function") {
+        $("dim").style.opacity = dim;
+        return;
+      }
+      $("dim").style.opacity = "0";
+      this.brightPending = percent;
+
+      const sendNow = () => {
+        const val = this.brightPending;
+        this.brightPending = null;
+        if (val === null) return;
+        try {
+          Promise.resolve(p.setBrightness({ brightness: val / 100 })).catch(() => {
+            $("dim").style.opacity = (1 - val / 100).toFixed(2);
+          });
+        } catch (e) {
+          $("dim").style.opacity = (1 - val / 100).toFixed(2);
+        }
+      };
+
+      if (immediate) {
+        if (this.brightTimer) { clearTimeout(this.brightTimer); this.brightTimer = null; }
+        sendNow();
+        return;
+      }
+
+      if (!this.brightTimer) {
+        this.brightTimer = setTimeout(() => {
+          this.brightTimer = null;
+          sendNow();
+        }, 80);
+      }
+    },
+
+    async keepAwake() {
+      try {
+        if (!("wakeLock" in navigator) || document.visibilityState !== "visible") return;
+        if (this.wakeLock && !this.wakeLock.released) return;
+        this.wakeLock = await navigator.wakeLock.request("screen");
+      } catch (e) {}
+    },
+
+    initListeners() {
+      const alarmPlugin = this.plugin("AlarmScheduler");
+      if (alarmPlugin && typeof alarmPlugin.addListener === "function") {
+        alarmPlugin.addListener("alarmRinging", (data) => {
+          if (data && data.id) {
+            handleNativeAlarmRinging(data, Boolean(data.fromOutside));
+          }
+        });
+        alarmPlugin.addListener("alarmStopped", () => {
+          closeMinimalAlarmScreen();
+          pullFromNative(false, true);
+        });
+      }
+
+      const appPlugin = this.plugin("App");
+      if (appPlugin && typeof appPlugin.addListener === "function") {
+        appPlugin.addListener("backButton", () => {
+          handleAndroidBack(appPlugin);
+        });
+      }
+    }
+  };
+
+  function setMinimalSoundInfo(soundRaw) {
+    const sndEl = $("alarmSoundText");
+    if (!sndEl) return;
+    sndEl.textContent = "Âm thanh: " + getSoundDisplayName(soundRaw);
+  }
+
+  function renderMinimalClock() {
+    const el = $("alarmTimeText");
+    if (!el) return;
+    const now = new Date();
+    el.textContent = formatTime(now.getHours(), now.getMinutes());
+  }
+
+  function openMinimalAlarmScreen(alarmInfo, fromOutside, isJs) {
+    closeCalendarOverlay();
+    state.ringingAlarmId = alarmInfo.id;
+    state.ringingFromOutside = Boolean(fromOutside);
+    state.ringingJs = Boolean(isJs);
+    const found = findAlarm(alarmInfo.id);
+    const label = (alarmInfo.label || (found && found.label) || "").trim() || "Báo thức";
+    const lblEl = $("alarmLabelText");
+    if (lblEl) lblEl.textContent = label;
+    setMinimalSoundInfo(alarmInfo.soundId || alarmInfo.sound || (found && (found.soundId || found.sound)) || "beep");
+    renderMinimalClock();
+    openScreen("minimal-alarm-screen");
+  }
+
+  function closeMinimalAlarmScreen() {
+    state.ringingAlarmId = null;
+    state.ringingFromOutside = false;
+    state.ringingJs = false;
+    closeScreen("minimal-alarm-screen");
+  }
+
+  window.onMinimalAlarmReady = function (payloadJson) {
+    try {
+      const data = typeof payloadJson === "string" ? JSON.parse(payloadJson) : (payloadJson || {});
+      if (data.id) state.ringingAlarmId = data.id;
+      const found = data.id ? findAlarm(data.id) : null;
+      if ($("alarmTimeText") && data.timeText) $("alarmTimeText").textContent = String(data.timeText);
+      if ($("alarmLabelText")) {
+        const lbl = data.label && String(data.label).trim() ? String(data.label).trim() : ((found && found.label) || "Báo thức");
+        $("alarmLabelText").textContent = lbl;
+      }
+      setMinimalSoundInfo(data.soundId || data.sound || (found && (found.soundId || found.sound)) || "beep");
+      openScreen("minimal-alarm-screen");
+    } catch (e) {}
+  };
+
+  function handleNativeAlarmRinging(alarmData, fromOutside) {
+    if (!alarmData || !alarmData.id) return;
+    if (state.ringingJs) Sound.stop();
+    pullFromNative(false, true);
+    openMinimalAlarmScreen(alarmData, fromOutside, false);
+  }
+
+  function fireJsAlarm(alarm) {
+    if (!alarm) return;
+    const soundId = normalizeSoundId(alarm.soundId || alarm.sound);
+    Sound.stop();
+    openMinimalAlarmScreen({ id: alarm.id, label: alarm.label, soundId: soundId }, false, true);
+    Sound.ring(soundId, state.settings.volume, state.settings.vibrate);
+  }
+
+  function dismissActiveMinimalAlarm() {
+    const id = state.ringingAlarmId || "";
+    const js = state.ringingJs;
+    Sound.stop();
+    if (id) {
+      if (!js) NativeBridge.notifyNativeDismiss(id);
+      const live = findAlarm(id);
+      if (live && !isRepeating(live)) {
+        if (live.calendarDate) {
+          state.alarms = state.alarms.filter((x) => x.id !== id);
+        } else {
+          live.enabled = false;
+          live.snoozeTarget = null;
+          live.triggerAt = null;
+          live.updatedAt = Date.now();
+        }
+        saveAlarms({ skipSync: !js });
+      }
+    }
+    closeMinimalAlarmScreen();
+  }
+
+  function snoozeActiveMinimalAlarm() {
+    const id = state.ringingAlarmId || "";
+    const js = state.ringingJs;
+    const minutes = state.settings.snoozeMinutes || 5;
+    Sound.stop();
+    if (id) {
+      if (!js) NativeBridge.notifyNativeSnooze(id, minutes);
+      const live = findAlarm(id);
+      if (live) {
+        live.enabled = true;
+        live.snoozeTarget = Date.now() + minutes * 60000;
+        live.updatedAt = Date.now();
+        saveAlarms({ skipSync: !js });
+      }
+    }
+    closeMinimalAlarmScreen();
+  }
+
+  function handleAndroidBack(appPlugin) {
+    if ($("minimal-alarm-screen").classList.contains("active")) {
+      if (state.ringingAlarmId) return;
+      closeMinimalAlarmScreen();
+      return;
+    }
+
+    if ($("calendar-overlay").classList.contains("active")) {
+      if ($("cal-detail-view").style.display !== "none") {
+        showCalendarGridView();
+      } else {
+        closeCalendarOverlay();
+      }
+      return;
+    }
+
+    if ($("alarm-editor-screen").classList.contains("active")) {
+      cancelEditor();
+      return;
+    }
+
+    if ($("settings-screen").classList.contains("active")) {
+      closeScreen("settings-screen");
+      return;
+    }
+    if ($("alarms-list-screen").classList.contains("active")) {
+      closeScreen("alarms-list-screen");
+      return;
+    }
+    if (appPlugin && typeof appPlugin.exitApp === "function") {
+      appPlugin.exitApp();
+    }
+  }
+
+  function cancelEditor() {
+    if (hasUnsavedEditorChanges() && !window.confirm("Bạn có thay đổi chưa lưu. Hủy chỉnh sửa báo thức này?")) {
+      return false;
+    }
+    state.editingId = null;
+    state.editorSnapshot = null;
+    closeScreen("alarm-editor-screen");
+    return true;
+  }
+
+  function buildNativePayload() {
+    const s = state.settings;
+    const normalizedAlarms = state.alarms.map((a) => {
+      const sid = normalizeSoundId(a.soundId || a.sound);
+      return { ...a, soundId: sid, sound: sid };
+    });
+    return JSON.parse(JSON.stringify({
+      alarms: normalizedAlarms,
+      settings: { is24Hour: s.is24Hour, volume: s.volume, vibrate: s.vibrate, snoozeMinutes: s.snoozeMinutes },
+      updatedAt: state.meta.localUpdatedAt
+    }));
+  }
+
+  const Sound = {
+    ctx: null, loopTimer: null, vibTimer: null, previewTimer: null,
+    ensure() {
+      try {
+        if (!this.ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) this.ctx = new AC();
+        }
+        if (this.ctx && this.ctx.state === "suspended") {
+          const p = this.ctx.resume();
+          if (p && typeof p.catch === "function") p.catch(() => {});
+        }
+      } catch (e) {}
+    },
+    once(type, volume) {
+      this.ensure();
+      if (!this.ctx) return;
+      try {
+        const now = this.ctx.currentTime;
+        const level = Math.max(0.02, Math.min(1, volume / 100)) * 0.45;
+        const tone = (freq, at, dur, wave, freqEnd) => {
+          const osc = this.ctx.createOscillator(), gain = this.ctx.createGain();
+          osc.type = wave;
+          osc.frequency.setValueAtTime(freq, now + at);
+          if (typeof freqEnd === "number") {
+            osc.frequency.linearRampToValueAtTime(freqEnd, now + at + dur);
+          }
+          gain.gain.setValueAtTime(0.0001, now + at);
+          gain.gain.exponentialRampToValueAtTime(level, now + at + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + at + dur);
+          osc.connect(gain); gain.connect(this.ctx.destination);
+          osc.start(now + at); osc.stop(now + at + dur + 0.02);
+        };
+        if (type === "chime") { tone(880, 0, 0.16, "triangle"); tone(1318.5, 0.18, 0.28, "triangle"); }
+        else if (type === "pulse") { [0, 0.13, 0.26, 0.39].forEach((t) => tone(1200, t, 0.08, "square")); }
+        else if (type === "classic") { tone(784, 0, 0.22, "sawtooth"); tone(987.77, 0.25, 0.22, "sawtooth"); }
+        else if (type === "alert_siren") { tone(650, 0, 0.25, "sawtooth", 1320); tone(1320, 0.26, 0.25, "sawtooth", 650); }
+        else if (type === "vintage_beeps") { [0, 0.16, 0.32].forEach((t) => tone(920, t, 0.09, "square")); }
+        else if (type === "classic_radio") { tone(523.25, 0, 0.14, "triangle"); tone(659.25, 0.15, 0.14, "triangle"); tone(783.99, 0.3, 0.2, "triangle"); }
+        else if (type === "rooster") { tone(587.33, 0, 0.11, "sawtooth", 880); tone(880, 0.12, 0.12, "sawtooth", 1174.66); tone(1174.66, 0.25, 0.26, "sawtooth", 659.25); }
+        else if (type === "birds") { tone(2093, 0, 0.09, "sine", 2637); tone(2349.32, 0.14, 0.09, "sine", 2793.83); tone(2637, 0.28, 0.11, "sine", 2093); }
+        else if (type === "fast_beeps") { [0, 0.09, 0.18, 0.27, 0.36].forEach((t) => tone(1350, t, 0.06, "square")); }
+        else if (type === "music_box") { [0, 0.16, 0.32, 0.48].forEach((f, idx) => tone([523.25, 659.25, 783.99, 1046.5][idx], f, 0.24, "sine")); }
+        else if (type === "vintage_double_beeps") { [0, 0.11, 0.34, 0.45].forEach((t) => tone(987.77, t, 0.08, "square")); }
+        else if (type === "zen") { tone(392, 0, 0.45, "sine"); tone(587.33, 0.22, 0.5, "sine"); }
+        else if (type === "piano") { tone(440, 0, 0.22, "triangle"); tone(554.37, 0.15, 0.22, "triangle"); tone(659.25, 0.3, 0.32, "triangle"); }
+        else if (type === "pop") { tone(420, 0, 0.07, "sine", 920); tone(560, 0.18, 0.07, "sine", 1180); }
+        else if (type === "chimes") { [1046.5, 1318.5, 1567.98, 2093].forEach((fr, idx) => tone(fr, idx * 0.12, 0.3, "triangle")); }
+        else if (type === "phone_dialing") { [0, 0.14, 0.28, 0.42].forEach((t, idx) => tone(697 + idx * 95, t, 0.1, "sine")); }
+        else if (type === "bongoes") { tone(196, 0, 0.14, "sine", 120); tone(293.66, 0.18, 0.16, "sine", 165); }
+        else { tone(1046.5, 0, 0.12, "square"); tone(1046.5, 0.2, 0.12, "square"); }
+      } catch (e) {}
+    },
+    preview(type, volume, ms) {
+      this.stop();
+      this.once(type, volume);
+      this.loopTimer = setInterval(() => this.once(type, volume), 1100);
+      this.previewTimer = setTimeout(() => this.stop(), ms);
+    },
+    ring(type, volume, vibrate) {
+      this.stop();
+      this.once(type, volume);
+      this.loopTimer = setInterval(() => this.once(type, volume), 1100);
+      if (vibrate && "vibrate" in navigator) {
+        try { navigator.vibrate(700); } catch (e) {}
+        this.vibTimer = setInterval(() => {
+          try { navigator.vibrate(700); } catch (e) {}
+        }, 1400);
+      }
+      this.previewTimer = setTimeout(() => this.stop(), JS_RING_MAX_MS);
+    },
+    stop() {
+      clearInterval(this.loopTimer); clearInterval(this.vibTimer); clearTimeout(this.previewTimer);
+      this.loopTimer = this.vibTimer = this.previewTimer = null;
+      if ("vibrate" in navigator) navigator.vibrate(0);
+    }
+  };
+
+  const DIGITS = { "0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afedcg", "7": "abc", "8": "abcdefg", "9": "abcdfg", " ": "" };
+  const SEGMENTS = {
+    a: "12,4 48,4 53,9 48,14 12,14 7,9", b: "50,11 55,16 55,46 50,51 45,46 45,16",
+    c: "50,53 55,58 55,88 50,93 45,88 45,58", d: "12,90 48,90 53,95 48,100 12,100 7,95",
+    e: "10,53 15,58 15,88 10,93 5,88 5,58", f: "10,11 15,16 15,46 10,51 5,46 5,16",
+    g: "12,47 48,47 53,52 48,57 12,57 7,52"
+  };
+  const DIGIT_IDS = ["digit-h1", "digit-h2", "digit-m1", "digit-m2", "digit-s1", "digit-s2"];
+  const segNodes = {};
+
+  function initLed() {
+    DIGIT_IDS.forEach((id) => {
+      const svg = $(id);
+      segNodes[id] = {};
+      Object.keys(SEGMENTS).forEach((k) => {
+        const poly = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
+        poly.setAttribute("points", SEGMENTS[k]);
+        poly.setAttribute("class", "seg");
+        svg.appendChild(poly);
+        segNodes[id][k] = poly;
+      });
+    });
+  }
+
+  function renderDigit(id, ch) {
+    const active = DIGITS[ch] || "";
+    Object.keys(segNodes[id]).forEach((k) => segNodes[id][k].classList.toggle("on", active.includes(k)));
+  }
+
+  function sanitizeSettings(raw) {
+    const s = { ...DEFAULTS };
+    if (!raw || typeof raw !== "object") return s;
+    if (typeof raw.is24Hour === "boolean") s.is24Hour = raw.is24Hour;
+    if (typeof raw.volume === "number" && isFinite(raw.volume)) s.volume = clamp(Math.round(raw.volume / 5) * 5, 10, 100);
+    if (typeof raw.vibrate === "boolean") s.vibrate = raw.vibrate;
+    if (typeof raw.brightness === "number" && isFinite(raw.brightness)) s.brightness = clamp(Math.round(raw.brightness / 5) * 5, 25, 100);
+    return s;
+  }
+
+  function sanitizeAlarm(raw, fromStorage) {
+    if (!raw || typeof raw !== "object") return null;
+    if (typeof raw.id !== "string" || raw.id.length === 0 || raw.id.length > 64) return null;
+    if (!Number.isInteger(raw.hour) || raw.hour < 0 || raw.hour > 23) return null;
+    if (!Number.isInteger(raw.minute) || raw.minute < 0 || raw.minute > 59) return null;
+    const days = Array.isArray(raw.days)
+      ? Array.from(new Set(raw.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))).sort((a, b) => a - b)
+      : [];
+    const num = (v) => (typeof v === "number" && isFinite(v) && v > 0 ? v : null);
+    const sid = normalizeSoundId(raw.soundId || raw.sound);
+    const calDate = days.length === 0 && parseIsoDate(raw.calendarDate) ? toIsoDate(parseIsoDate(raw.calendarDate)) : null;
+    const alarm = {
+      id: raw.id,
+      hour: raw.hour,
+      minute: raw.minute,
+      days: days,
+      calendarDate: calDate,
+      soundId: sid,
+      sound: sid,
+      label: typeof raw.label === "string" ? raw.label.trim().slice(0, MAX_LABEL_LEN) : "",
+      enabled: raw.enabled === true,
+      snoozeTarget: num(raw.snoozeTarget),
+      lastFired: num(raw.lastFired),
+      triggerAt: num(raw.triggerAt),
+      missedAt: num(raw.missedAt),
+      updatedAt: num(raw.updatedAt) || 0
+    };
+    if (alarm.days.length > 0) {
+      alarm.triggerAt = null;
+      alarm.calendarDate = null;
+    }
+    if (alarm.calendarDate) {
+      const targetMs = computeCalendarTriggerMs(alarm.calendarDate, alarm.hour, alarm.minute);
+      const nowMs = Date.now();
+      if (!targetMs || (targetMs <= nowMs && (!alarm.snoozeTarget || alarm.snoozeTarget <= nowMs))) {
+        return null;
+      }
+      if (alarm.enabled) alarm.triggerAt = targetMs;
+    }
+    if (!alarm.enabled) { alarm.snoozeTarget = null; alarm.triggerAt = null; }
+    if (fromStorage && alarm.enabled && alarm.days.length === 0 && !alarm.calendarDate && !alarm.snoozeTarget && !alarm.triggerAt) {
+      if (raw.triggerAt === undefined) alarm.triggerAt = computeTriggerAt(alarm, new Date());
+      else alarm.enabled = false;
+    }
+    return alarm;
+  }
+
+  function sanitizeAlarmList(raw, fromStorage) {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set();
+    const out = [];
+    raw.forEach((item) => {
+      const a = sanitizeAlarm(item, fromStorage);
+      if (a && !seen.has(a.id)) { seen.add(a.id); out.push(a); }
+    });
+    return out;
+  }
+
+  function loadState() {
+    let rawSettings = null, rawAlarms = null, rawMeta = null;
+    try {
+      const s = localStorage.getItem(KEYS.SETTINGS);
+      if (s) rawSettings = JSON.parse(s);
+    } catch (e) { rawSettings = null; }
+    try {
+      const a = localStorage.getItem(KEYS.ALARMS);
+      if (a) rawAlarms = JSON.parse(a);
+    } catch (e) { rawAlarms = null; }
+    try {
+      const m = localStorage.getItem(KEYS.META);
+      if (m) rawMeta = JSON.parse(m);
+    } catch (e) { rawMeta = null; }
+
+    state.settings = sanitizeSettings(rawSettings);
+    state.alarms = sanitizeAlarmList(rawAlarms, true);
+    state.meta = {
+      localUpdatedAt: rawMeta && typeof rawMeta.localUpdatedAt === "number" && isFinite(rawMeta.localUpdatedAt)
+        ? rawMeta.localUpdatedAt
+        : 0
+    };
+    persist(KEYS.SETTINGS, state.settings);
+    persist(KEYS.ALARMS, state.alarms);
+    persist(KEYS.META, state.meta);
+  }
+
+  function persist(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
+  }
+
+  function touchLocalTimestamp() {
+    state.meta.localUpdatedAt = Date.now();
+    persist(KEYS.META, state.meta);
+  }
+
+  function saveAlarms(options) {
+    const opts = options || {};
+    touchLocalTimestamp();
+    persist(KEYS.ALARMS, state.alarms);
+    if (!opts.skipSync) {
+      NativeBridge.requestSync();
+    }
+    updateNextAlarm();
+    renderAlarmsList();
+  }
+
+  function saveSettings(syncNative) {
+    persist(KEYS.SETTINGS, state.settings);
+    if (syncNative) {
+      touchLocalTimestamp();
+      NativeBridge.requestSync();
+    }
+  }
+
+  function newId() {
+    let id;
+    do { id = "alm_" + Date.now() + "_" + Math.floor(Math.random() * 100000); } while (findAlarm(id));
+    return id;
+  }
+
+  function formatTime(h24, m) {
+    if (state.settings.is24Hour) return `${pad2(h24)}:${pad2(m)}`;
+    return `${pad2(h24 % 12 === 0 ? 12 : h24 % 12)}:${pad2(m)} ${h24 >= 12 ? "PM" : "AM"}`;
+  }
+
+  function formatCalendarDateShort(iso) {
+    const dt = parseIsoDate(iso);
+    if (!dt) return "Một lần";
+    return `${DAY_SHORT[dt.getDay()]}, ${pad2(dt.getDate())}/${pad2(dt.getMonth() + 1)}/${dt.getFullYear()}`;
+  }
+
+  function formatDays(days, calendarDate) {
+    if (!days || days.length === 0) {
+      return calendarDate ? formatCalendarDateShort(calendarDate) : "Một lần";
+    }
+    if (days.length === 7) return "Hàng ngày";
+    return [1, 2, 3, 4, 5, 6, 0].filter((d) => days.includes(d)).map((d) => DAY_SHORT[d]).join(", ");
+  }
+
+  function occurrenceAt(alarm, dayOffset, base) {
+    const d = new Date(base.getTime());
+    d.setDate(d.getDate() + dayOffset);
+    d.setHours(alarm.hour, alarm.minute, 0, 0);
+    return d;
+  }
+
+  function matchesDay(alarm, date) {
+    return !alarm.days || alarm.days.length === 0 || alarm.days.includes(date.getDay());
+  }
+
+  function computeTriggerAt(alarm, from) {
+    if (alarm.calendarDate && !isRepeating(alarm)) {
+      return computeCalendarTriggerMs(alarm.calendarDate, alarm.hour, alarm.minute);
+    }
+    const today = occurrenceAt(alarm, 0, from);
+    if (today.getTime() > from.getTime()) return today.getTime();
+    return occurrenceAt(alarm, 1, from).getTime();
+  }
+
+  function armAlarm(alarm, now) {
+    alarm.snoozeTarget = null;
+    alarm.missedAt = null;
+    alarm.lastFired = now.getTime();
+    alarm.triggerAt = isRepeating(alarm) ? null : computeTriggerAt(alarm, now);
+    alarm.updatedAt = now.getTime();
+  }
+
+  function nextOccurrence(alarm, now) {
+    if (!alarm.enabled) return null;
+    if (alarm.snoozeTarget && alarm.snoozeTarget > now.getTime()) return new Date(alarm.snoozeTarget);
+    if (!isRepeating(alarm)) {
+      if (alarm.calendarDate) {
+        const t = computeCalendarTriggerMs(alarm.calendarDate, alarm.hour, alarm.minute);
+        return t && t > now.getTime() ? new Date(t) : null;
+      }
+      return alarm.triggerAt && alarm.triggerAt > now.getTime() ? new Date(alarm.triggerAt) : null;
+    }
+    for (let offset = 0; offset <= 7; offset++) {
+      const d = occurrenceAt(alarm, offset, now);
+      if (matchesDay(alarm, d) && d.getTime() > now.getTime()) return d;
+    }
+    return null;
+  }
+
+  let quickTargetAlarmId = null;
+  let activeNextTriggerMs = null;
+
+  function findNextEnabledAlarm(now) {
+    const enabled = state.alarms.filter((a) => a.enabled);
+    let bestOcc = null;
+    let bestAlarm = null;
+    enabled.forEach((a) => {
+      const d = nextOccurrence(a, now);
+      if (d && (!bestOcc || d < bestOcc)) {
+        bestOcc = d;
+        bestAlarm = a;
+      }
+    });
+    return { alarm: bestAlarm, occ: bestOcc };
+  }
+
+  function renderUnifiedCountdown(nowMs) {
+    const cdWrap = $("unified-countdown-wrap");
+    const cdText = $("unified-countdown-text");
+    if (!cdWrap || !cdText) return;
+    if (!activeNextTriggerMs || activeNextTriggerMs <= nowMs) {
+      cdWrap.classList.add("is-hidden");
+      cdText.textContent = "--:--";
+      return;
+    }
+    cdWrap.classList.remove("is-hidden");
+    cdText.textContent = formatCountdownClock(activeNextTriggerMs - nowMs);
+  }
+
+  function updateNextAlarm() {
+    const panel = $("unified-alarm-panel");
+    const dateEl = $("unified-alarm-date");
+    const noteEl = $("unified-alarm-note");
+    const sw = $("quick-alarm-switch");
+    if (!panel || !dateEl || !noteEl || !sw) return;
+
+    const now = new Date();
+    const { alarm: bestAlarm, occ: best } = findNextEnabledAlarm(now);
+
+    if (!bestAlarm || !best) {
+      quickTargetAlarmId = null;
+      activeNextTriggerMs = null;
+      panel.classList.remove("is-on");
+      sw.checked = false;
+      dateEl.textContent = "Đang tắt báo thức";
+      const fallback = state.alarms.length > 0
+        ? [...state.alarms].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0]
+        : null;
+      const savedNote = fallback ? truncatePanelNote(fallback.label) : "";
+      noteEl.textContent = savedNote || "Chạm biểu tượng đồng hồ để cài đặt";
+      renderUnifiedCountdown(now.getTime());
+      return;
+    }
+
+    quickTargetAlarmId = bestAlarm.id;
+    activeNextTriggerMs = best.getTime();
+    panel.classList.add("is-on");
+    sw.checked = true;
+
+    const dateLine = bestAlarm.calendarDate
+      ? formatCalendarDateShort(bestAlarm.calendarDate)
+      : `${DAY_SHORT[best.getDay()]}, ${pad2(best.getDate())}/${pad2(best.getMonth() + 1)}/${best.getFullYear()}`;
+    dateEl.textContent = dateLine;
+
+    const shortNote = truncatePanelNote(bestAlarm.label);
+    if (bestAlarm.snoozeTarget) {
+      noteEl.textContent = shortNote ? `Báo lại 5p • ${shortNote}` : "Đang chờ báo lại 5 phút";
+    } else {
+      noteEl.textContent = shortNote || formatDays(bestAlarm.days, bestAlarm.calendarDate);
+    }
+
+    renderUnifiedCountdown(now.getTime());
+  }
+
+  let lastMinuteShown = -1;
+  let lastRenderKey = "";
+
+  function tick() {
+    const now = new Date();
+    const h = now.getHours(), m = now.getMinutes(), s = now.getSeconds();
+    const is24 = state.settings.is24Hour;
+    const dh = is24 ? h : (h % 12 === 0 ? 12 : h % 12);
+    const hStr = is24 ? pad2(dh) : (dh < 10 ? " " + dh : String(dh));
+    const str = hStr + pad2(m) + pad2(s);
+    const renderKey = str + (is24 ? "a" : "b") + now.getDate();
+    if ($("minimal-alarm-screen").classList.contains("active")) {
+      renderMinimalClock();
+    }
+    if (renderKey !== lastRenderKey && !document.querySelector(".screen.active")) {
+      lastRenderKey = renderKey;
+      $("ampm").textContent = is24 ? "" : (h >= 12 ? "PM" : "AM");
+      $("format-indicator").textContent = is24 ? "24H" : "12H";
+      DIGIT_IDS.forEach((id, i) => renderDigit(id, str[i]));
+      $("date-display").textContent = `${DAY_FULL[now.getDay()]}, ${pad2(now.getDate())}/${pad2(now.getMonth() + 1)}/${now.getFullYear()}`;
+    }
+    if (activeNextTriggerMs) {
+      renderUnifiedCountdown(now.getTime());
+    }
+    if (m !== lastMinuteShown) {
+      lastMinuteShown = m;
+      purgeExpiredCalendarAlarms(now.getTime());
+      updateNextAlarm();
+    }
+    checkAlarms(now);
+  }
+
+  function checkAlarms(now) {
+    if (NativeBridge.available()) return;
+    const nowMs = now.getTime();
+    let changed = false;
+    let ringAlarm = null;
+    state.alarms.forEach((alarm) => {
+      if (!alarm.enabled) return;
+      if (alarm.snoozeTarget) {
+        if (nowMs >= alarm.snoozeTarget) {
+          if (nowMs - alarm.snoozeTarget > 5000 && NativeBridge.holdLateCatchUp()) return;
+          const target = alarm.snoozeTarget;
+          alarm.snoozeTarget = null;
+          alarm.updatedAt = nowMs;
+          changed = true;
+          if (nowMs - target <= SNOOZE_CATCH_UP_MS) {
+            if (!isRepeating(alarm)) {
+              alarm.enabled = false;
+              alarm.triggerAt = null;
+            }
+            if (!ringAlarm) ringAlarm = alarm;
+          } else if (!isRepeating(alarm)) {
+            alarm.enabled = false;
+            alarm.missedAt = target;
+          }
+        }
+        return;
+      }
+      if (!isRepeating(alarm)) {
+        const effTrigger = alarm.calendarDate
+          ? computeCalendarTriggerMs(alarm.calendarDate, alarm.hour, alarm.minute)
+          : alarm.triggerAt;
+        if (effTrigger && nowMs >= effTrigger) {
+          if (nowMs - effTrigger > 5000 && NativeBridge.holdLateCatchUp()) return;
+          const target = effTrigger;
+          alarm.triggerAt = null;
+          alarm.updatedAt = nowMs;
+          changed = true;
+          if (nowMs - target <= CATCH_UP_MS) {
+            alarm.lastFired = target;
+            alarm.enabled = false;
+            if (!ringAlarm) ringAlarm = alarm;
+          } else {
+            alarm.enabled = false;
+            alarm.missedAt = target;
+          }
+        }
+        return;
+      }
+      for (let offset = -1; offset <= 0; offset++) {
+        const occ = occurrenceAt(alarm, offset, now);
+        const t = occ.getTime();
+        if (!matchesDay(alarm, occ) || t > nowMs || nowMs - t > CATCH_UP_MS) continue;
+        if (alarm.lastFired !== null && alarm.lastFired >= t) continue;
+        if (nowMs - t > 5000 && NativeBridge.holdLateCatchUp()) continue;
+        alarm.lastFired = t;
+        alarm.updatedAt = nowMs;
+        changed = true;
+        if (!ringAlarm) ringAlarm = alarm;
+        break;
+      }
+    });
+    if (changed) saveAlarms();
+    if (ringAlarm) fireJsAlarm(ringAlarm);
+  }
+
+  const openScreen = (id) => {
+    const el = $(id);
+    if (el) el.classList.add("active");
+  };
+  const closeScreen = (id) => {
+    const el = $(id);
+    if (el) el.classList.remove("active");
+    if (!document.querySelector(".screen.active")) {
+      lastRenderKey = "";
+      updateNextAlarm();
+      tick();
+    }
+  };
+
+  function renderAlarmsList() {
+    const box = $("alarms-list");
+    box.innerHTML = "";
+    if (state.alarms.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = 'Chưa có báo thức nào được lưu. Nhấn "+ Thêm báo thức mới" bên dưới để tạo.';
+      box.appendChild(empty);
+      return;
+    }
+    [...state.alarms].sort((a, b) => a.hour * 60 + a.minute - (b.hour * 60 + b.minute)).forEach((alarm) => {
+      const card = document.createElement("div");
+      card.className = "alarm-card" + (alarm.enabled ? "" : " disabled");
+
+      const main = document.createElement("div");
+      main.className = "alarm-main";
+      main.addEventListener("click", () => openEditor(alarm.id));
+      const time = document.createElement("div");
+      time.className = "alarm-time";
+      time.textContent = formatTime(alarm.hour, alarm.minute);
+      const meta = document.createElement("div");
+      meta.className = "alarm-meta";
+      const parts = [formatDays(alarm.days, alarm.calendarDate)];
+      if (alarm.label) parts.push(alarm.label);
+      if (alarm.snoozeTarget && alarm.enabled) parts.push("Đang chờ báo lại 5p");
+      if (alarm.missedAt && !alarm.enabled) {
+        const missed = new Date(alarm.missedAt);
+        parts.push("Đã bỏ lỡ lúc " + formatTime(missed.getHours(), missed.getMinutes()));
+      }
+      meta.textContent = parts.join(" • ");
+      main.append(time, meta);
+
+      const actions = document.createElement("div");
+      actions.className = "alarm-actions";
+      const sw = document.createElement("label");
+      sw.className = "switch";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = alarm.enabled;
+      cb.addEventListener("change", () => {
+        Sound.ensure();
+        const live = findAlarm(alarm.id);
+        if (!live) return;
+        if (cb.checked) {
+          if (live.calendarDate && isCalendarAlarmExpired(live, Date.now())) {
+            cb.checked = false;
+            return;
+          }
+          live.enabled = true;
+          armAlarm(live, new Date());
+        } else {
+          live.enabled = false;
+          live.snoozeTarget = null;
+          live.triggerAt = null;
+          live.updatedAt = Date.now();
+        }
+        saveAlarms();
+      });
+      const slider = document.createElement("span");
+      slider.className = "slider";
+      sw.append(cb, slider);
+
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "btn-del";
+      del.title = "Xóa báo thức";
+      del.setAttribute("aria-label", "Xóa báo thức");
+      del.textContent = "×";
+      del.addEventListener("click", () => {
+        state.alarms = state.alarms.filter((x) => x.id !== alarm.id);
+        saveAlarms();
+      });
+
+      actions.append(sw, del);
+      card.append(main, actions);
+      box.appendChild(card);
+    });
+  }
+
+  function fillSelect(id, count) {
+    const sel = $(id);
+    sel.innerHTML = "";
+    for (let i = 0; i < count; i++) {
+      const o = document.createElement("option");
+      o.value = String(i);
+      o.textContent = pad2(i);
+      sel.appendChild(o);
+    }
+  }
+
+  function selectedDays() {
+    return Array.from(document.querySelectorAll("#days-selector .day-btn.selected"))
+      .map((b) => Number(b.dataset.day))
+      .sort((a, b) => a - b);
+  }
+
+  function captureEditorFormState() {
+    return JSON.stringify({
+      hour: Number($("edit-hour").value),
+      minute: Number($("edit-minute").value),
+      sound: $("edit-sound").value,
+      label: $("edit-label").value.trim().slice(0, MAX_LABEL_LEN),
+      days: selectedDays()
+    });
+  }
+
+  function hasUnsavedEditorChanges() {
+    if (!state.editorSnapshot) return false;
+    return captureEditorFormState() !== state.editorSnapshot;
+  }
+
+  function updateRepeatHint() {
+    const d = selectedDays();
+    $("repeat-hint").textContent = d.length === 0 ? "Một lần (không lặp lại)" : `Lặp lại: ${formatDays(d)}`;
+  }
+
+  function openEditor(id) {
+    Sound.ensure();
+    const existing = id ? state.alarms.find((a) => a.id === id) : null;
+    state.editingId = existing ? existing.id : null;
+    document.querySelectorAll("#days-selector .day-btn").forEach((b) => b.classList.remove("selected"));
+    if (existing) {
+      $("editor-title").textContent = "Chỉnh sửa báo thức";
+      $("edit-hour").value = String(existing.hour);
+      $("edit-minute").value = String(existing.minute);
+      $("edit-sound").value = normalizeSoundId(existing.soundId || existing.sound);
+      $("edit-label").value = (existing.label || "").slice(0, MAX_LABEL_LEN);
+      (existing.days || []).forEach((d) => {
+        const b = document.querySelector(`#days-selector .day-btn[data-day="${d}"]`);
+        if (b) b.classList.add("selected");
+      });
+    } else {
+      const next = new Date(Date.now() + 60000);
+      $("editor-title").textContent = "Thêm báo thức";
+      $("edit-hour").value = String(next.getHours());
+      $("edit-minute").value = String(next.getMinutes());
+      $("edit-sound").value = "beep";
+      $("edit-label").value = "";
+    }
+    updateRepeatHint();
+    state.editorSnapshot = captureEditorFormState();
+    openScreen("alarm-editor-screen");
+  }
+
+  function saveFromEditor() {
+    Sound.ensure();
+    const target = state.editingId ? findAlarm(state.editingId) : null;
+    const chosenSound = normalizeSoundId($("edit-sound").value);
+    const chosenDays = selectedDays();
+    const draft = sanitizeAlarm({
+      id: target ? target.id : newId(),
+      hour: Number($("edit-hour").value),
+      minute: Number($("edit-minute").value),
+      soundId: chosenSound,
+      sound: chosenSound,
+      label: $("edit-label").value.slice(0, MAX_LABEL_LEN),
+      days: chosenDays,
+      calendarDate: chosenDays.length === 0 && target && target.calendarDate ? target.calendarDate : null,
+      enabled: true
+    }, false);
+    if (!draft) return;
+    armAlarm(draft, new Date());
+    if (target) {
+      Object.assign(target, draft);
+    } else {
+      state.alarms.push(draft);
+    }
+    state.editingId = null;
+    state.editorSnapshot = null;
+    saveAlarms();
+    closeScreen("alarm-editor-screen");
+    closeScreen("alarms-list-screen");
+  }
+
+  /* Lịch chọn ngày + giờ + ghi chú (120 ký tự) */
+  const calState = {
+    viewYear: 2026,
+    viewMonth: 11,
+    selectedIso: null
+  };
+
+  function datesWithCalendarEvents() {
+    const nowMs = Date.now();
+    const set = new Set();
+    state.alarms.forEach((a) => {
+      if (a && a.enabled && a.calendarDate && !isRepeating(a)) {
+        const t = computeCalendarTriggerMs(a.calendarDate, a.hour, a.minute);
+        if (t && t > nowMs) set.add(a.calendarDate);
+      }
+    });
+    return set;
+  }
+
+  function updateCalHeader() {
+    const dt = parseIsoDate(calState.selectedIso) || new Date();
+    $("cal-year-text").textContent = String(dt.getFullYear());
+    $("cal-picked-text").textContent = `${DAY_SHORT[dt.getDay()]}, ${dt.getDate()} thg ${dt.getMonth() + 1}`;
+  }
+
+  function renderCalendarGrid() {
+    const monthNames = [
+      "Tháng 1", "Tháng 2", "Tháng 3", "Tháng 4", "Tháng 5", "Tháng 6",
+      "Tháng 7", "Tháng 8", "Tháng 9", "Tháng 10", "Tháng 11", "Tháng 12"
+    ];
+    $("cal-month-label").textContent = `${monthNames[calState.viewMonth]} năm ${calState.viewYear}`;
+    updateCalHeader();
+
+    const todayIso = toIsoDate(new Date());
+    const eventDates = datesWithCalendarEvents();
+    const firstOfMonth = new Date(calState.viewYear, calState.viewMonth, 1);
+    const monOffset = (firstOfMonth.getDay() + 6) % 7;
+    const gridStart = new Date(calState.viewYear, calState.viewMonth, 1 - monOffset);
+
+    const grid = $("cal-days-grid");
+    grid.innerHTML = "";
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
+      const iso = toIsoDate(d);
+      const inMonth = d.getMonth() === calState.viewMonth;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "cal-day-btn";
+      if (!inMonth) btn.classList.add("muted");
+      if (iso === todayIso) btn.classList.add("today");
+      if (calState.selectedIso === iso) btn.classList.add("selected");
+      if (eventDates.has(iso)) btn.classList.add("has-event");
+      btn.textContent = String(d.getDate());
+      btn.addEventListener("click", () => {
+        calState.selectedIso = iso;
+        calState.viewYear = d.getFullYear();
+        calState.viewMonth = d.getMonth();
+        renderCalendarGrid();
+      });
+      grid.appendChild(btn);
+    }
+  }
+
+  function showCalendarGridView() {
+    $("cal-detail-view").style.display = "none";
+    $("cal-grid-view").style.display = "block";
+    renderCalendarGrid();
+  }
+
+  function updateCalNoteCount() {
+    const len = ($("cal-note").value || "").length;
+    $("cal-note-count").textContent = `${len}/${MAX_LABEL_LEN}`;
+  }
+
+  function showCalendarDetailView() {
+    const iso = calState.selectedIso || toIsoDate(new Date());
+    const dt = parseIsoDate(iso) || new Date();
+    const now = new Date();
+    const defaultTime = new Date(now.getTime() + 60000);
+    $("cal-detail-date").textContent = `${DAY_FULL[dt.getDay()]}, ${pad2(dt.getDate())}/${pad2(dt.getMonth() + 1)}/${dt.getFullYear()}`;
+    $("cal-hour").value = String(defaultTime.getHours());
+    $("cal-minute").value = String(defaultTime.getMinutes());
+    $("cal-note").value = "";
+    updateCalNoteCount();
+    $("cal-grid-view").style.display = "none";
+    $("cal-detail-view").style.display = "block";
+  }
+
+  function openCalendarOverlay() {
+    Sound.ensure();
+    const now = new Date();
+    calState.viewYear = now.getFullYear();
+    calState.viewMonth = now.getMonth();
+    calState.selectedIso = toIsoDate(now);
+    $("cal-detail-view").style.display = "none";
+    $("cal-grid-view").style.display = "block";
+    renderCalendarGrid();
+    $("calendar-overlay").classList.add("active");
+  }
+
+  function closeCalendarOverlay() {
+    $("calendar-overlay").classList.remove("active");
+    $("cal-detail-view").style.display = "none";
+    $("cal-grid-view").style.display = "block";
+  }
+
+  function saveCalendarAlarm() {
+    const iso = calState.selectedIso;
+    if (!iso) return;
+    const h = Number($("cal-hour").value);
+    const m = Number($("cal-minute").value);
+    const targetMs = computeCalendarTriggerMs(iso, h, m);
+    if (!targetMs || targetMs <= Date.now()) {
+      closeCalendarOverlay();
+      return;
+    }
+    const noteText = ($("cal-note").value || "").trim().slice(0, MAX_LABEL_LEN);
+    const alarm = {
+      id: newId(),
+      hour: h,
+      minute: m,
+      days: [],
+      calendarDate: iso,
+      soundId: "beep",
+      sound: "beep",
+      label: noteText,
+      enabled: true,
+      snoozeTarget: null,
+      lastFired: null,
+      triggerAt: targetMs,
+      missedAt: null,
+      updatedAt: Date.now()
+    };
+    state.alarms.push(alarm);
+    saveAlarms();
+    closeCalendarOverlay();
+  }
+
+  function syncSettingsUI() {
+    const s = state.settings;
+    $("btn-fmt-24").classList.toggle("active", s.is24Hour);
+    $("btn-fmt-12").classList.toggle("active", !s.is24Hour);
+    $("setting-volume").value = String(s.volume);
+    $("volume-label").textContent = `${s.volume}%`;
+    $("setting-vibrate").checked = Boolean(s.vibrate);
+    $("setting-brightness").value = String(s.brightness);
+    $("brightness-label").textContent = `${s.brightness}%`;
+    syncLedThemeUI(state.ledTheme);
+  }
+
+  function setFormat(is24) {
+    state.settings.is24Hour = is24;
+    $("format-indicator").textContent = is24 ? "24H" : "12H";
+    saveSettings(false);
+    lastRenderKey = "";
+    tick();
+    updateNextAlarm();
+  }
+
+  const alarmSig = (list) => JSON.stringify(list.map((a) => [
+    a.id, a.enabled, a.snoozeTarget || 0, a.triggerAt || 0, a.missedAt || 0,
+    a.hour, a.minute, (a.days || []).join(), a.calendarDate || "", a.soundId || a.sound, a.label
+  ]));
+
+  let tieSyncDone = false;
+  function adoptNativeAlarms(nativeList, nativeUpdatedAt) {
+    state.alarms = nativeList;
+    state.meta.localUpdatedAt = nativeUpdatedAt;
+    persist(KEYS.ALARMS, state.alarms);
+    persist(KEYS.META, state.meta);
+    updateNextAlarm();
+    renderAlarmsList();
+  }
+
+  function mergeAlarmLists(localList, nativeList) {
+    const map = new Map();
+    nativeList.forEach((a) => map.set(a.id, a));
+    localList.forEach((a) => {
+      const n = map.get(a.id);
+      if (!n || a.updatedAt > n.updatedAt) map.set(a.id, a);
+    });
+    return Array.from(map.values());
+  }
+
+  function pushLocalToNative() {
+    if (NativeBridge.lastSyncedStamp === state.meta.localUpdatedAt) return false;
+    NativeBridge.requestSync();
+    return true;
+  }
+
+  async function pullFromNative(isInitialBoot, force) {
+    if (NativeBridge.failed) {
+      if (!NativeBridge.syncing) {
+        NativeBridge.requestSync(Boolean(force) || Date.now() - NativeBridge.lastFailAt >= NativeBridge.retryDelay());
+      }
+      return;
+    }
+    const pulled = await NativeBridge.pullAlarms();
+    if (!pulled) return;
+
+    const nativeList = sanitizeAlarmList(pulled.alarms, false);
+    const nativeUpdatedAt = pulled.updatedAt;
+    const localUpdatedAt = state.meta.localUpdatedAt;
+    const sameData = alarmSig(nativeList) === alarmSig(state.alarms);
+    const localNeverUsed = localUpdatedAt === 0 && state.alarms.length === 0;
+    let requested = false;
+
+    if (localNeverUsed && nativeList.length > 0) {
+      adoptNativeAlarms(nativeList, nativeUpdatedAt);
+    } else if (nativeList.length === 0 && state.alarms.length > 0) {
+      requested = pushLocalToNative();
+    } else if (localUpdatedAt > nativeUpdatedAt) {
+      requested = pushLocalToNative();
+    } else if (nativeUpdatedAt > localUpdatedAt) {
+      if (!sameData) adoptNativeAlarms(nativeList, nativeUpdatedAt);
+    } else if (!sameData && !tieSyncDone) {
+      tieSyncDone = true;
+      state.alarms = mergeAlarmLists(state.alarms, nativeList);
+      saveAlarms();
+      requested = true;
+    }
+
+    if (!requested && !NativeBridge.scheduledReady && state.alarms.length > 0 && NativeBridge.canStartSync() &&
+        (force || Date.now() - NativeBridge.lastSyncAt >= 30000)) {
+      NativeBridge.requestSync();
+    }
+  }
+
+  function bindEvents() {
+    const openAlarmsList = () => { Sound.ensure(); renderAlarmsList(); openScreen("alarms-list-screen"); };
+    const btnOpenAlarms = $("btn-open-alarms");
+    if (btnOpenAlarms) btnOpenAlarms.addEventListener("click", openAlarmsList);
+    const unifiedInfo = $("unified-alarm-info");
+    if (unifiedInfo) unifiedInfo.addEventListener("click", openAlarmsList);
+
+    const btnOpenCal = $("btn-open-calendar");
+    if (btnOpenCal) btnOpenCal.addEventListener("click", openCalendarOverlay);
+
+    $("cal-prev-month").addEventListener("click", () => {
+      const prev = new Date(calState.viewYear, calState.viewMonth - 1, 1);
+      calState.viewYear = prev.getFullYear();
+      calState.viewMonth = prev.getMonth();
+      renderCalendarGrid();
+    });
+    $("cal-next-month").addEventListener("click", () => {
+      const next = new Date(calState.viewYear, calState.viewMonth + 1, 1);
+      calState.viewYear = next.getFullYear();
+      calState.viewMonth = next.getMonth();
+      renderCalendarGrid();
+    });
+    $("cal-btn-clear").addEventListener("click", () => {
+      calState.selectedIso = null;
+      renderCalendarGrid();
+    });
+    $("cal-btn-cancel").addEventListener("click", closeCalendarOverlay);
+    $("cal-btn-ok").addEventListener("click", () => {
+      if (!calState.selectedIso) {
+        closeCalendarOverlay();
+        return;
+      }
+      showCalendarDetailView();
+    });
+    $("cal-back-grid").addEventListener("click", showCalendarGridView);
+    $("cal-detail-cancel").addEventListener("click", closeCalendarOverlay);
+    $("cal-detail-save").addEventListener("click", saveCalendarAlarm);
+    $("cal-note").addEventListener("input", updateCalNoteCount);
+
+    /* Nút gạt khóa 1 chiều: trên bảng gộp chỉ cho phép gạt tắt */
+    const quickSwitch = $("quick-alarm-switch");
+    if (quickSwitch) {
+      quickSwitch.addEventListener("change", () => {
+        Sound.ensure();
+        if (quickSwitch.checked) {
+          quickSwitch.checked = false;
+          return;
+        }
+        const live = quickTargetAlarmId ? findAlarm(quickTargetAlarmId) : null;
+        if (!live) return;
+        live.enabled = false;
+        live.snoozeTarget = null;
+        live.triggerAt = null;
+        live.updatedAt = Date.now();
+        saveAlarms();
+      });
+    }
+
+    $("btn-list-add").addEventListener("click", () => openEditor(null));
+    $("format-indicator").addEventListener("click", (e) => {
+      e.preventDefault();
+      setFormat(!state.settings.is24Hour);
+    });
+    $("btn-open-settings").addEventListener("click", () => { Sound.ensure(); syncSettingsUI(); openScreen("settings-screen"); });
+    document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => {
+      const targetId = b.dataset.close;
+      if (targetId === "alarm-editor-screen") {
+        cancelEditor();
+        return;
+      }
+      closeScreen(targetId);
+    }));
+    document.querySelectorAll("#days-selector .day-btn").forEach((b) => b.addEventListener("click", () => { b.classList.toggle("selected"); updateRepeatHint(); }));
+    $("btn-test-sound").addEventListener("click", () => Sound.preview($("edit-sound").value, state.settings.volume, 3000));
+    $("btn-save-alarm").addEventListener("click", saveFromEditor);
+    $("btn-fmt-24").addEventListener("click", () => { setFormat(true); syncSettingsUI(); });
+    $("btn-fmt-12").addEventListener("click", () => { setFormat(false); syncSettingsUI(); });
+
+    document.querySelectorAll("#led-theme-grid .led-theme-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        Sound.ensure();
+        applyLedTheme(btn.dataset.ledTheme, true);
+      });
+    });
+
+    $("btnDismiss").addEventListener("click", dismissActiveMinimalAlarm);
+    $("btnSnooze5").addEventListener("click", snoozeActiveMinimalAlarm);
+
+    $("setting-volume").addEventListener("input", (e) => {
+      state.settings.volume = clamp(Number(e.target.value), 10, 100);
+      $("volume-label").textContent = `${state.settings.volume}%`;
+      saveSettings(false);
+    });
+    $("setting-volume").addEventListener("change", () => {
+      saveSettings(true);
+      Sound.once("beep", state.settings.volume);
+    });
+
+    $("setting-vibrate").addEventListener("change", (e) => {
+      state.settings.vibrate = e.target.checked;
+      if (state.settings.vibrate && "vibrate" in navigator) navigator.vibrate(150);
+      saveSettings(true);
+    });
+
+    $("setting-brightness").addEventListener("input", (e) => {
+      state.settings.brightness = clamp(Number(e.target.value), 25, 100);
+      $("brightness-label").textContent = `${state.settings.brightness}%`;
+      saveSettings(false);
+      NativeBridge.applyBrightness(state.settings.brightness, false);
+    });
+    $("setting-brightness").addEventListener("change", () => {
+      NativeBridge.applyBrightness(state.settings.brightness, true);
+    });
+
+    document.addEventListener("pointerdown", () => Sound.ensure(), { once: true });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        NativeBridge.keepAwake();
+        Sound.ensure();
+        NativeBridge.checkRingingAlarm();
+        pullFromNative(false, true);
+        tick();
+      }
+    });
+  }
+
+  function normalizeLedTheme(themeId) {
+    return typeof themeId === "string" && Object.prototype.hasOwnProperty.call(LED_THEMES, themeId)
+      ? themeId
+      : DEFAULT_LED_THEME;
+  }
+
+  function loadLedTheme() {
+    try {
+      return normalizeLedTheme(localStorage.getItem(LED_THEME_KEY));
+    } catch (e) {
+      return DEFAULT_LED_THEME;
+    }
+  }
+
+  function syncLedThemeUI(activeId) {
+    const chosen = normalizeLedTheme(activeId);
+    document.querySelectorAll("#led-theme-grid .led-theme-btn").forEach((btn) => {
+      const isSelected = btn.dataset.ledTheme === chosen;
+      btn.classList.toggle("active", isSelected);
+      btn.setAttribute("aria-checked", isSelected ? "true" : "false");
+    });
+  }
+
+  function applyLedTheme(themeId, persistChoice) {
+    const chosen = normalizeLedTheme(themeId);
+    const pal = LED_THEMES[chosen];
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty("--on", pal.on);
+    rootStyle.setProperty("--glow", pal.glow);
+    rootStyle.setProperty("--t1", pal.t1);
+    rootStyle.setProperty("--t2", pal.t2);
+    rootStyle.setProperty("--t3", pal.t3);
+    rootStyle.setProperty("--border", pal.border);
+    rootStyle.setProperty("--off", pal.off);
+    state.ledTheme = chosen;
+    if (persistChoice !== false) {
+      try { localStorage.setItem(LED_THEME_KEY, chosen); } catch (e) {}
+    }
+    syncLedThemeUI(chosen);
+  }
+
+  function bootstrap() {
+    loadState();
+    applyLedTheme(loadLedTheme(), false);
+    initLed();
+    fillSelect("edit-hour", 24);
+    fillSelect("edit-minute", 60);
+    fillSelect("cal-hour", 24);
+    fillSelect("cal-minute", 60);
+    NativeBridge.initListeners();
+    NativeBridge.applyBrightness(state.settings.brightness, true);
+    NativeBridge.keepAwake();
+    syncSettingsUI();
+    bindEvents();
+    updateNextAlarm();
+    tick();
+    setInterval(tick, 250);
+    if (NativeBridge.plugin("AlarmScheduler")) {
+      NativeBridge.checkRingingAlarm();
+      pullFromNative(true);
+      setInterval(() => pullFromNative(false), 5000);
+    }
+  }
+
+  bootstrap();
+})();
+</script>
+<script>
+(function () {
+  "use strict";
+  if (window.__ledAdMobManagerBound) return;
+  window.__ledAdMobManagerBound = true;
+
+  const LIVE_BANNER_ID = "ca-app-pub-5505142047050301/9977663337";
+  let initialized = false;
+  let bannerActive = false;
+  let bannerHidden = false;
+  let opChain = Promise.resolve();
+
+  function getAdMob() {
+    const cap = window.Capacitor;
+    if (!cap || typeof cap.isNativePlatform !== "function" || !cap.isNativePlatform()) return null;
+    return (cap.Plugins && cap.Plugins.AdMob) || null;
+  }
+
+  function enqueueAd(fn) {
+    opChain = opChain.then(fn, fn).catch(() => {});
+    return opChain;
+  }
+
+  function showLiveBanner() {
+    return enqueueAd(async () => {
+      const admob = getAdMob();
+      if (!admob || document.hidden) return;
+      if (!initialized && typeof admob.initialize === "function") {
+        await admob.initialize({
+          requestTrackingAuthorization: false,
+          initializeForTesting: false
+        });
+        initialized = true;
+      }
+      if (bannerActive && bannerHidden && typeof admob.resumeBanner === "function") {
+        await admob.resumeBanner();
+        bannerHidden = false;
+        return;
+      }
+      if (!bannerActive && typeof admob.showBanner === "function") {
+        await admob.showBanner({
+          adId: LIVE_BANNER_ID,
+          adSize: "BANNER",
+          position: "BOTTOM_CENTER",
+          margin: 0,
+          isTesting: false
+        });
+        bannerActive = true;
+        bannerHidden = false;
+      }
+    });
+  }
+
+  function hideLiveBanner() {
+    return enqueueAd(async () => {
+      const admob = getAdMob();
+      if (!admob || !bannerActive || bannerHidden) return;
+      if (typeof admob.hideBanner === "function") {
+        await admob.hideBanner();
+        bannerHidden = true;
+      } else if (typeof admob.removeBanner === "function") {
+        await admob.removeBanner();
+        bannerActive = false;
+        bannerHidden = false;
+      }
+    });
+  }
+
+  if (document.readyState === "complete" || document.readyState === "interactive") {
+    setTimeout(showLiveBanner, 800);
+  } else {
+    window.addEventListener("DOMContentLoaded", () => setTimeout(showLiveBanner, 800));
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) hideLiveBanner();
+    else showLiveBanner();
+  });
+
+  window.addEventListener("pagehide", hideLiveBanner);
+  document.addEventListener("pause", hideLiveBanner);
+  document.addEventListener("resume", showLiveBanner);
+})();
+</script>
+</body>
+</html>
