@@ -40,6 +40,8 @@ public class AlarmSoundService extends Service {
   private boolean vibrationActive = false;
   private String currentAlarmId;
   private String currentSoundId = AlarmSchedulerPlugin.DEFAULT_SOUND_ID;
+  private String currentCustomSoundUri = "";
+  private String currentCustomSoundName = "";
   private String currentLabel = "";
   private int currentVolume = 80;
   private boolean currentVibrate = true;
@@ -161,6 +163,8 @@ public class AlarmSoundService extends Service {
   private void loadAlarmAndSettings(String requestedId) {
     currentAlarmId = (requestedId != null && !requestedId.isEmpty()) ? requestedId : "alarm_default";
     currentSoundId = AlarmSchedulerPlugin.DEFAULT_SOUND_ID;
+    currentCustomSoundUri = "";
+    currentCustomSoundName = "";
     currentLabel = "";
     currentVolume = 80;
     currentVibrate = true;
@@ -188,6 +192,8 @@ public class AlarmSoundService extends Service {
     if (matched != null) {
       currentAlarmId = matched.optString("id", currentAlarmId);
       currentSoundId = AlarmSchedulerPlugin.extractSoundId(matched);
+      currentCustomSoundUri = AlarmSchedulerPlugin.extractCustomSoundUri(matched);
+      currentCustomSoundName = AlarmSchedulerPlugin.extractCustomSoundName(matched);
       currentLabel = matched.optString("label", "");
     }
   }
@@ -201,31 +207,56 @@ public class AlarmSoundService extends Service {
     return 0;
   }
 
-  private void startPlaybackAndVibration() {
-    stopPlaybackAndVibration();
-    float gain = Math.max(0.05f, Math.min(1.0f, currentVolume / 100.0f));
-
+  private boolean tryPlayUri(Uri uri, AudioAttributes attrs, float gain) {
+    if (uri == null) return false;
+    MediaPlayer mp = null;
     try {
-      int rawResId = resolveRawSoundResId(currentSoundId);
-      Uri soundUri = rawResId != 0
-          ? Uri.parse("android.resource://" + getPackageName() + "/" + rawResId)
-          : android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI;
-
-      AudioAttributes attrs = new AudioAttributes.Builder()
-          .setUsage(AudioAttributes.USAGE_ALARM)
-          .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-          .build();
-
-      MediaPlayer mp = new MediaPlayer();
+      mp = new MediaPlayer();
       mp.setAudioAttributes(attrs);
-      mp.setDataSource(this, soundUri);
+      mp.setDataSource(this, uri);
       mp.setLooping(true);
       mp.setVolume(gain, gain);
       mp.prepare();
       mp.start();
       mediaPlayer = mp;
+      return true;
     } catch (Exception ignored) {
-      releaseMediaPlayer();
+      if (mp != null) {
+        try {
+          if (mp.isPlaying()) mp.stop();
+        } catch (Exception ignored2) {}
+        try {
+          mp.release();
+        } catch (Exception ignored2) {}
+      }
+      return false;
+    }
+  }
+
+  private void startPlaybackAndVibration() {
+    stopPlaybackAndVibration();
+    float gain = Math.max(0.05f, Math.min(1.0f, currentVolume / 100.0f));
+
+    AudioAttributes attrs = new AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ALARM)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build();
+
+    boolean played = false;
+    if (currentCustomSoundUri != null && !currentCustomSoundUri.trim().isEmpty()) {
+      try {
+        played = tryPlayUri(Uri.parse(currentCustomSoundUri.trim()), attrs, gain);
+      } catch (Exception ignored) {
+        played = false;
+      }
+    }
+
+    if (!played) {
+      int rawResId = resolveRawSoundResId(currentSoundId);
+      Uri fallbackUri = rawResId != 0
+          ? Uri.parse("android.resource://" + getPackageName() + "/" + rawResId)
+          : android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI;
+      tryPlayUri(fallbackUri, attrs, gain);
     }
 
     if (currentVibrate) {
@@ -309,7 +340,10 @@ public class AlarmSoundService extends Service {
 
     String trimmedLabel = (currentLabel != null) ? currentLabel.trim() : "";
     String title = !trimmedLabel.isEmpty() ? trimmedLabel : "Báo thức đang reo";
-    String text = "Âm thanh: " + currentSoundId;
+    String soundDisplay = (currentCustomSoundUri != null && !currentCustomSoundUri.trim().isEmpty())
+        ? (!currentCustomSoundName.trim().isEmpty() ? currentCustomSoundName.trim() : "Âm thanh thiết bị")
+        : currentSoundId;
+    String text = "Âm thanh: " + soundDisplay;
 
     int smallIcon = getResources().getIdentifier("ic_stat_alarm", "drawable", getPackageName());
     if (smallIcon == 0) {
