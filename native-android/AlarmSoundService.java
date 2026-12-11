@@ -305,8 +305,8 @@ public class AlarmSoundService extends Service {
         PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
     );
 
-    String title = (currentLabel != null && !currentLabel.isEmpty())
-        ? currentLabel : "Báo thức đang reo";
+    String trimmedLabel = (currentLabel != null) ? currentLabel.trim() : "";
+    String title = !trimmedLabel.isEmpty() ? trimmedLabel : "Báo thức đang reo";
     String text = "Âm thanh: " + currentSoundId;
 
     int smallIcon = getResources().getIdentifier("ic_stat_alarm", "drawable", getPackageName());
@@ -314,10 +314,15 @@ public class AlarmSoundService extends Service {
       smallIcon = android.R.drawable.ic_lock_idle_alarm;
     }
 
+    NotificationCompat.BigTextStyle bigTextStyle = new NotificationCompat.BigTextStyle()
+        .bigText(title)
+        .setSummaryText(text);
+
     NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
         .setSmallIcon(smallIcon)
         .setContentTitle(title)
         .setContentText(text)
+        .setStyle(bigTextStyle)
         .setPriority(NotificationCompat.PRIORITY_MAX)
         .setCategory(NotificationCompat.CATEGORY_ALARM)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
