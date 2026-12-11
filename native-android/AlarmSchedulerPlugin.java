@@ -70,6 +70,17 @@ public class AlarmSchedulerPlugin extends Plugin {
     return normalizeSoundId(candidate);
   }
 
+  private static long extractTimestampMs(JSONObject obj, String key) {
+    if (obj == null || key == null) return 0L;
+    long val = obj.optLong(key, 0L);
+    if (val > 0L) return val;
+    double dVal = obj.optDouble(key, 0.0);
+    if (!Double.isNaN(dVal) && !Double.isInfinite(dVal) && dVal > 0.0) {
+      return (long) dVal;
+    }
+    return 0L;
+  }
+
   private static File getStateFile(Context context) {
     return new File(context.getFilesDir(), STATE_FILE_NAME);
   }
@@ -113,7 +124,7 @@ public class AlarmSchedulerPlugin extends Plugin {
     if (rawJson != null && !rawJson.trim().isEmpty()) {
       try {
         JSONObject parsed = new JSONObject(rawJson);
-        updatedAt = parsed.optLong("updatedAt", 0L);
+        updatedAt = extractTimestampMs(parsed, "updatedAt");
         JSONArray src = parsed.optJSONArray("alarms");
         if (src != null) {
           for (int i = 0; i < src.length(); i++) {
@@ -123,7 +134,11 @@ public class AlarmSchedulerPlugin extends Plugin {
             String sid = extractSoundId(copy);
             copy.put("soundId", sid);
             copy.put("sound", sid);
-            if (copy.optLong("updatedAt", 0L) <= 0L) {
+            long trigMs = extractTimestampMs(copy, "triggerAt");
+            if (trigMs > 0L) {
+              copy.put("triggerAt", trigMs);
+            }
+            if (extractTimestampMs(copy, "updatedAt") <= 0L) {
               copy.put("updatedAt", updatedAt > 0L ? updatedAt : now);
             }
             normalizedAlarms.put(copy);
@@ -179,8 +194,8 @@ public class AlarmSchedulerPlugin extends Plugin {
       return fileObj;
     }
 
-    long fTime = fileObj.optLong("updatedAt", 0L);
-    long pTime = prefsObj.optLong("updatedAt", 0L);
+    long fTime = extractTimestampMs(fileObj, "updatedAt");
+    long pTime = extractTimestampMs(prefsObj, "updatedAt");
     if (pTime > fTime) {
       writeFileUtf8(getStateFile(context), prefsObj.toString());
       return prefsObj;
@@ -331,7 +346,7 @@ public class AlarmSchedulerPlugin extends Plugin {
         if (a != null && alarmId.equals(a.optString("id", ""))) {
           JSONArray days = a.optJSONArray("days");
           boolean repeating = days != null && days.length() > 0;
-          long snooze = a.optLong("snoozeTarget", 0L);
+          long snooze = extractTimestampMs(a, "snoozeTarget");
           if (snooze > 0L && snooze <= now + 5000L) {
             a.put("snoozeTarget", JSONObject.NULL);
             if (!repeating) {
@@ -442,7 +457,7 @@ public class AlarmSchedulerPlugin extends Plugin {
   }
 
   private static long computeNextTriggerMs(JSONObject alarm, long nowMs) {
-    long snooze = alarm.optLong("snoozeTarget", 0L);
+    long snooze = extractTimestampMs(alarm, "snoozeTarget");
     if (snooze > nowMs) return snooze;
     JSONArray days = alarm.optJSONArray("days");
     int hour = alarm.optInt("hour", 0);
@@ -454,7 +469,7 @@ public class AlarmSchedulerPlugin extends Plugin {
         long calMs = parseCalendarDateMs(calDateStr, hour, minute);
         return calMs > nowMs ? calMs : 0L;
       }
-      long explicitTrigger = alarm.optLong("triggerAt", 0L);
+      long explicitTrigger = extractTimestampMs(alarm, "triggerAt");
       if (explicitTrigger > nowMs) return explicitTrigger;
       Calendar cal = Calendar.getInstance();
       cal.setTimeInMillis(nowMs);
@@ -513,7 +528,7 @@ public class AlarmSchedulerPlugin extends Plugin {
         ret.put("alarms", new JSArray(arr.toString()));
       } catch (JSONException ignored) {}
     }
-    ret.put("updatedAt", root.optLong("updatedAt", 0L));
+    ret.put("updatedAt", extractTimestampMs(root, "updatedAt"));
     call.resolve(ret);
   }
 
