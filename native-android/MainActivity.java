@@ -19,6 +19,7 @@ public class MainActivity extends BridgeActivity {
   private static final int REQ_POST_NOTIFICATIONS = 1001;
   private boolean showingPermissionDialog = false;
   private boolean askedNotificationThisSession = false;
+  private boolean notificationDeniedOnce = false;
   private boolean askedExactAlarmThisSession = false;
 
   @Override
@@ -28,7 +29,9 @@ public class MainActivity extends BridgeActivity {
     setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
     handleAlarmIntent(getIntent());
     ensureNotificationPermission(false);
-    ensureExactAlarmPermissionIfNeeded();
+    if (!askedNotificationThisSession) {
+      ensureExactAlarmPermissionIfNeeded();
+    }
   }
 
   @Override
@@ -74,15 +77,20 @@ public class MainActivity extends BridgeActivity {
     setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
     if (AlarmSoundService.isAlarmRunning()) {
       applyLockScreenFlags();
+    } else {
+      clearLockScreenFlags();
     }
     ensureNotificationPermission(true);
-    ensureExactAlarmPermissionIfNeeded();
+    if (!showingPermissionDialog && !notificationDeniedOnce) {
+      ensureExactAlarmPermissionIfNeeded();
+    }
   }
 
   private void ensureNotificationPermission(boolean fromResume) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return;
     if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
         == PackageManager.PERMISSION_GRANTED) {
+      notificationDeniedOnce = false;
       return;
     }
     if (showingPermissionDialog || isFinishing()) return;
@@ -97,7 +105,7 @@ public class MainActivity extends BridgeActivity {
       return;
     }
 
-    if (fromResume && askedNotificationThisSession && !askedExactAlarmThisSession) {
+    if (fromResume && notificationDeniedOnce) {
       showRequiredNotificationDialog();
     }
   }
@@ -112,8 +120,10 @@ public class MainActivity extends BridgeActivity {
     if (requestCode == REQ_POST_NOTIFICATIONS && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
       boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
       if (!granted) {
+        notificationDeniedOnce = true;
         showRequiredNotificationDialog();
       } else {
+        notificationDeniedOnce = false;
         ensureExactAlarmPermissionIfNeeded();
       }
     }
