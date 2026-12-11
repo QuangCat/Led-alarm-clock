@@ -423,6 +423,24 @@ public class AlarmSchedulerPlugin extends Plugin {
     return PendingIntent.getBroadcast(context, alarmId.hashCode(), intent, flags);
   }
 
+  private static long parseCalendarDateMs(String calDateStr, int hour, int minute) {
+    if (calDateStr == null) return 0L;
+    String[] parts = calDateStr.trim().split("-");
+    if (parts.length != 3) return 0L;
+    try {
+      int year = Integer.parseInt(parts[0]);
+      int month = Integer.parseInt(parts[1]) - 1;
+      int day = Integer.parseInt(parts[2]);
+      Calendar cal = Calendar.getInstance();
+      cal.setLenient(false);
+      cal.set(year, month, day, hour, minute, 0);
+      cal.set(Calendar.MILLISECOND, 0);
+      return cal.getTimeInMillis();
+    } catch (Exception ignored) {
+      return 0L;
+    }
+  }
+
   private static long computeNextTriggerMs(JSONObject alarm, long nowMs) {
     long snooze = alarm.optLong("snoozeTarget", 0L);
     if (snooze > nowMs) return snooze;
@@ -431,6 +449,11 @@ public class AlarmSchedulerPlugin extends Plugin {
     int minute = alarm.optInt("minute", 0);
 
     if (days == null || days.length() == 0) {
+      String calDateStr = alarm.optString("calendarDate", "");
+      if (calDateStr != null && !calDateStr.trim().isEmpty()) {
+        long calMs = parseCalendarDateMs(calDateStr, hour, minute);
+        return calMs > nowMs ? calMs : 0L;
+      }
       long explicitTrigger = alarm.optLong("triggerAt", 0L);
       if (explicitTrigger > nowMs) return explicitTrigger;
       Calendar cal = Calendar.getInstance();
@@ -515,7 +538,8 @@ public class AlarmSchedulerPlugin extends Plugin {
     String id = call.getString("id", "");
     Long rawSnooze = call.getLong("snoozeTarget");
     long snoozeTarget = rawSnooze != null ? rawSnooze : 0L;
-    int minutes = call.getInt("minutes", 5);
+    int rawMinutes = call.getInt("minutes", 5);
+    int minutes = Math.min(30, Math.max(5, rawMinutes));
     long targetMs = snoozeTarget > 0 ? snoozeTarget : System.currentTimeMillis() + minutes * 60000L;
     Context ctx = getContext();
     if (ctx != null) {
