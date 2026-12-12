@@ -1,78 +1,259 @@
 (function () {
-  if (window.__LED_ONE_SHOT_PURGE_PATCH__) return;
-  window.__LED_ONE_SHOT_PURGE_PATCH__ = true;
+  "use strict";
 
-  var ALARMS_KEY = "led_alarm_clock_alarms_v1";
-  var META_KEY = "led_alarm_clock_meta_v1";
+  const STORAGE_KEY = "led_alarm_clock_alarms_v1";
+  const META_KEY = "led_alarm_clock_meta_v1";
+  const PATCH_VERSION = "2026.12.12-alarm-patch-v2";
+  const DEFAULT_SNOOZE_MIN = 5;
+  const ALLOWED_SNOOZE = [5, 10, 15, 20, 25, 30];
 
-  function isPlainOneShot(a) {
-    if (!a || typeof a !== "object") return false;
-    var hasDays = Array.isArray(a.days) && a.days.length > 0;
-    var hasCal = Boolean(a.calendarDate && String(a.calendarDate).trim());
-    return !hasDays && !hasCal;
+  function normalizeSnoozeMinutes(v) {
+    const n = typeof v === "number" && isFinite(v) ? Math.round(v) : Number(v);
+    return ALLOWED_SNOOZE.includes(n) ? n : DEFAULT_SNOOZE_MIN;
   }
 
-  function shouldRemoveOneShot(a, nowMs) {
-    if (!isPlainOneShot(a)) return false;
-    var hasSnooze = typeof a.snoozeTarget === "number" && a.snoozeTarget > nowMs;
-    if (hasSnooze) return false;
-    if (a.enabled === false) return true;
-    if (typeof a.triggerAt === "number" && a.triggerAt > 0 && a.triggerAt <= nowMs) return true;
+  function isRepeating(alarm) {
+    return Array.isArray(alarm && alarm.days) && alarm.days.length > 0;
+  }
+
+  function parseIsoDate(iso) {
+    if (typeof iso !== "string") return null;
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+    if (!m) return null;
+    const y = Number(m[1]), mo = Number(m[2]), da = Number(m[3]);
+    const dt = new Date(y, mo - 1, da, 0, 0, 0, 0);
+    if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== da) return null;
+    return dt;
+  }
+
+  function computeCalendarTriggerMs(calendarDate, hour, minute) {
+    const base = parseIsoDate(calendarDate);
+    if (!base) return null;
+    base.setHours(hour, minute, 0, 0);
+    return base.getTime();
+  }
+
+  function isOneShotExpired(alarm, nowMs) {
+    if (!alarm || isRepeating(alarm)) return false;
+    if (typeof alarm.snoozeTarget === "number" && alarm.snoozeTarget > nowMs) return false;
+    if (!alarm.enabled) return true;
+    const trig = alarm.calendarDate
+      ? computeCalendarTriggerMs(alarm.calendarDate, alarm.hour, alarm.minute)
+      : alarm.triggerAt;
+    return Boolean(trig && trig <= nowMs);
+  }
+
+  function purgeExpiredOneShotsInStorage(nowMs) {
+    const refMs = typeof nowMs === "number" ? nowMs : Date.now();
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return false;
+      const list = JSON.parse(raw);
+      if (!Array.isArray(list)) return false;
+      const filtered = list.filter((a) => a && !isOneShotExpired(a, refMs));
+      if (filtered.length !== list.length) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(filtered));
+        localStorage.setItem(META_KEY, JSON.stringify({ localUpdatedAt: Date.now() }));
+        return true;
+      }
+    } catch (e) {}
     return false;
   }
 
-  function getPlugin() {
-    try {
-      var cap = window.Capacitor;
-      if (!cap || !cap.isNativePlatform || !cap.isNativePlatform()) return null;
-      return (cap.Plugins && cap.Plugins.AlarmScheduler) ||
-        (cap.registerPlugin && cap.registerPlugin("AlarmScheduler")) || null;
-    } catch (e) {
-      return null;
+  function getSchedulerPlugin() {
+    const cap = window.Capacitor;
+    if (!cap || typeof cap.isNativePlatform !== "function" || !cap.isNativePlatform()) return null;
+    if (cap.Plugins && cap.Plugins.AlarmScheduler) return cap.Plugins.AlarmScheduler;
+    if (typeof cap.registerPlugin === "function") {
+      try { return cap.registerPlugin("AlarmScheduler"); } catch (e) { return null; }
+    }
+    return null;
+  }
+
+  function enforceOneWaySwitches() {
+    const quickSw = document.getElementById("quick-alarm-switch");
+    if (quickSw && !quickSw.checked) {
+      quickSw.dataset.onewayGuard = "1";
+    }
+    const calSw = document.getElementById("cal-saved-switch");
+    if (calSw && !calSw.checked) {
+      calSw.dataset.onewayGuard = "1";
     }
   }
 
-  function purgeOneShotNow() {
+  function forceStopRingingAudio() {
     try {
-      var raw = localStorage.getItem(ALARMS_KEY);
-      if (!raw) return;
-      var list = JSON.parse(raw);
-      if (!Array.isArray(list)) return;
-
-      var nowMs = Date.now();
-      var nextList = list.filter(function (a) {
-        return !shouldRemoveOneShot(a, nowMs);
-      });
-
-      if (nextList.length === list.length) return;
-
-      var stamp = nowMs;
-      localStorage.setItem(ALARMS_KEY, JSON.stringify(nextList));
-      localStorage.setItem(META_KEY, JSON.stringify({ localUpdatedAt: stamp }));
-
-      var plugin = getPlugin();
-      if (plugin && typeof plugin.sync === "function") {
-        var rawSettings = localStorage.getItem("led_alarm_clock_settings_v1");
-        var settings = rawSettings ? JSON.parse(rawSettings) : {};
-        Promise.resolve(plugin.sync({
-          alarms: nextList,
-          settings: settings,
-          updatedAt: stamp
-        })).catch(function () {});
+      if (window.AudioContext || window.webkitAudioContext) {
+        const audios = document.querySelectorAll("audio");
+        audios.forEach((a) => {
+          try { a.pause(); a.currentTime = 0; } catch (e) {}
+        });
+      }
+      if ("vibrate" in navigator) {
+        navigator.vibrate(0);
       }
     } catch (e) {}
   }
 
-  setInterval(purgeOneShotNow, 1000);
-  document.addEventListener("change", function () {
-    setTimeout(purgeOneShotNow, 60);
-  }, true);
-  document.addEventListener("click", function () {
-    setTimeout(purgeOneShotNow, 120);
-  }, true);
-  document.addEventListener("visibilitychange", function () {
-    if (document.visibilityState === "visible") {
-      setTimeout(purgeOneShotNow, 120);
+  function syncMinimalScreenFromPayload(payload) {
+    if (!payload || typeof payload !== "object") return;
+    const screen = document.getElementById("minimal-alarm-screen");
+    if (!screen) return;
+
+    const timeEl = document.getElementById("alarmTimeText");
+    const labelEl = document.getElementById("alarmLabelText");
+    const soundEl = document.getElementById("alarmSoundText");
+    const snoozeBtn = document.getElementById("btnSnooze5");
+
+    if (timeEl && payload.timeText) {
+      timeEl.textContent = String(payload.timeText);
     }
-  });
+    if (labelEl) {
+      const lbl = (payload.label && String(payload.label).trim()) || "Báo thức";
+      labelEl.textContent = lbl;
+    }
+    if (soundEl) {
+      const snd = (payload.soundName || payload.soundId || payload.sound || "Tiếng Bíp Tiêu Chuẩn");
+      soundEl.textContent = "Âm thanh: " + String(snd);
+    }
+    if (snoozeBtn) {
+      const mins = normalizeSnoozeMinutes(payload.snoozeMinutes);
+      snoozeBtn.textContent = `Báo lại ${mins} phút`;
+    }
+
+    document.querySelectorAll(".screen.active").forEach((el) => {
+      if (el.id !== "minimal-alarm-screen") el.classList.remove("active");
+    });
+    const calOverlay = document.getElementById("calendar-overlay");
+    if (calOverlay) calOverlay.classList.remove("active");
+
+    screen.classList.add("active");
+  }
+
+  async function dismissActiveAlarm() {
+    forceStopRingingAudio();
+    const p = getSchedulerPlugin();
+    let alarmId = "";
+    try {
+      if (p && typeof p.getRingingAlarm === "function") {
+        const cur = await p.getRingingAlarm();
+        if (cur && cur.alarm && cur.alarm.id) alarmId = String(cur.alarm.id);
+      }
+    } catch (e) {}
+
+    if (p && typeof p.dismiss === "function") {
+      try {
+        await p.dismiss({ id: alarmId });
+      } catch (e) {}
+    }
+
+    if (alarmId) {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const arr = JSON.parse(raw);
+          if (Array.isArray(arr)) {
+            const next = arr.filter((a) => {
+              if (!a || a.id !== alarmId) return true;
+              return isRepeating(a);
+            });
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+            localStorage.setItem(META_KEY, JSON.stringify({ localUpdatedAt: Date.now() }));
+          }
+        }
+      } catch (e) {}
+    }
+
+    const screen = document.getElementById("minimal-alarm-screen");
+    if (screen) screen.classList.remove("active");
+  }
+
+  async function snoozeActiveAlarm() {
+    forceStopRingingAudio();
+    const p = getSchedulerPlugin();
+    let alarmId = "";
+    let snoozeMin = DEFAULT_SNOOZE_MIN;
+    try {
+      if (p && typeof p.getRingingAlarm === "function") {
+        const cur = await p.getRingingAlarm();
+        if (cur && cur.alarm && cur.alarm.id) alarmId = String(cur.alarm.id);
+        if (cur && cur.snoozeMinutes) snoozeMin = normalizeSnoozeMinutes(cur.snoozeMinutes);
+      }
+    } catch (e) {}
+
+    if (p && typeof p.snooze === "function") {
+      try {
+        await p.snooze({ id: alarmId, minutes: snoozeMin });
+      } catch (e) {}
+    }
+
+    const screen = document.getElementById("minimal-alarm-screen");
+    if (screen) screen.classList.remove("active");
+  }
+
+  function bindPatchControls() {
+    const btnDismiss = document.getElementById("btnDismiss");
+    if (btnDismiss && !btnDismiss.dataset.patchBound) {
+      btnDismiss.dataset.patchBound = "1";
+      btnDismiss.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dismissActiveAlarm();
+      }, true);
+    }
+
+    const btnSnooze = document.getElementById("btnSnooze5");
+    if (btnSnooze && !btnSnooze.dataset.patchBound) {
+      btnSnooze.dataset.patchBound = "1";
+      btnSnooze.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        snoozeActiveAlarm();
+      }, true);
+    }
+  }
+
+  async function pollNativeRingingState() {
+    purgeExpiredOneShotsInStorage(Date.now());
+    enforceOneWaySwitches();
+    const p = getSchedulerPlugin();
+    if (!p || typeof p.getRingingAlarm !== "function") return;
+    try {
+      const res = await p.getRingingAlarm();
+      if (res && res.alarm && res.alarm.id) {
+        syncMinimalScreenFromPayload({
+          id: res.alarm.id,
+          timeText: res.timeText,
+          label: res.alarm.label,
+          soundId: res.alarm.soundId || res.alarm.sound,
+          soundName: res.soundName,
+          snoozeMinutes: res.snoozeMinutes
+        });
+      }
+    } catch (e) {}
+  }
+
+  function initPatch() {
+    window.__ledAlarmPatchVersion = PATCH_VERSION;
+    purgeExpiredOneShotsInStorage(Date.now());
+    bindPatchControls();
+    enforceOneWaySwitches();
+    pollNativeRingingState();
+
+    setInterval(pollNativeRingingState, 2000);
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        pollNativeRingingState();
+      } else {
+        forceStopRingingAudio();
+      }
+    });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initPatch);
+  } else {
+    initPatch();
+  }
 })();
