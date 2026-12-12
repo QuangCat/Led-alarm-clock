@@ -3,7 +3,7 @@
 
   const STORAGE_KEY = "led_alarm_clock_alarms_v1";
   const META_KEY = "led_alarm_clock_meta_v1";
-  const PATCH_VERSION = "2026.12.13-alarm-patch-v3";
+  const PATCH_VERSION = "2026.12.13-alarm-patch-v4";
   const DEFAULT_SNOOZE_MIN = 5;
   const ALLOWED_SNOOZE = [5, 10, 15, 20, 25, 30];
 
@@ -35,8 +35,10 @@
 
   function isOneShotExpired(alarm, nowMs) {
     if (!alarm || isRepeating(alarm)) return false;
-    if (typeof alarm.snoozeTarget === "number" && alarm.snoozeTarget > nowMs) return false;
     if (!alarm.enabled) return true;
+    if (typeof alarm.snoozeTarget === "number" && alarm.snoozeTarget > 0) {
+      return alarm.snoozeTarget <= nowMs;
+    }
     const trig = alarm.calendarDate
       ? computeCalendarTriggerMs(alarm.calendarDate, alarm.hour, alarm.minute)
       : alarm.triggerAt;
@@ -61,6 +63,25 @@
       }
     } catch (e) {}
     return false;
+  }
+
+  function removeOneShotByIdInStorage(alarmId) {
+    if (!alarmId) return;
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const list = JSON.parse(raw);
+      if (!Array.isArray(list)) return;
+      const filtered = list.filter((a) => {
+        if (!a) return false;
+        if (a.id !== alarmId) return true;
+        return isRepeating(a);
+      });
+      if (filtered.length !== list.length) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(filtered));
+        localStorage.setItem(META_KEY, JSON.stringify({ localUpdatedAt: Date.now() }));
+      }
+    } catch (e) {}
   }
 
   function getSchedulerPlugin() {
@@ -149,20 +170,7 @@
     }
 
     if (alarmId) {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          const arr = JSON.parse(raw);
-          if (Array.isArray(arr)) {
-            const next = arr.filter((a) => {
-              if (!a || a.id !== alarmId) return true;
-              return isRepeating(a);
-            });
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-            localStorage.setItem(META_KEY, JSON.stringify({ localUpdatedAt: Date.now() }));
-          }
-        }
-      } catch (e) {}
+      removeOneShotByIdInStorage(alarmId);
     }
 
     if (window.__ledAlarmBridge && typeof window.__ledAlarmBridge.dismissAlarmById === "function") {
