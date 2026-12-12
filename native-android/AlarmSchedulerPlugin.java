@@ -1,18 +1,24 @@
 package com.quangcat.ledalarmclock;
 
+import android.app.Activity;
 import android.app.AlarmManager;
 import android.app.PendingIntent;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
+import android.provider.OpenableColumns;
 import android.provider.Settings;
+import com.getcapacitor.ActivityResult;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
 import java.io.FileInputStream;
@@ -563,10 +569,106 @@ public class AlarmSchedulerPlugin extends Plugin {
   }
 
   @PluginMethod
+  public void pickDeviceSound(PluginCall call) {
+    Context ctx = getContext();
+    if (ctx == null) {
+      JSObject err = new JSObject();
+      err.put("picked", false);
+      err.put("cancelled", true);
+      call.resolve(err);
+      return;
+    }
+    try {
+      Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+      intent.addCategory(Intent.CATEGORY_OPENABLE);
+      intent.setType("audio/*");
+      intent.addFlags(
+          Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+      );
+      startActivityForResult(call, intent, "onDeviceSoundPicked");
+    } catch (Exception e) {
+      try {
+        Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
+        fallback.addCategory(Intent.CATEGORY_OPENABLE);
+        fallback.setType("audio/*");
+        fallback.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivityForResult(call, fallback, "onDeviceSoundPicked");
+      } catch (Exception ignored) {
+        JSObject err = new JSObject();
+        err.put("picked", false);
+        err.put("cancelled", true);
+        call.resolve(err);
+      }
+    }
+  }
+
+  @ActivityCallback
+  private void onDeviceSoundPicked(PluginCall call, ActivityResult result) {
+    if (call == null) return;
+    JSObject ret = new JSObject();
+    Intent data = result != null ? result.getData() : null;
+    Uri uri = (result != null && result.getResultCode() == Activity.RESULT_OK && data != null)
+        ? data.getData()
+        : null;
+
+    if (uri == null) {
+      ret.put("picked", false);
+      ret.put("cancelled", true);
+      call.resolve(ret);
+      return;
+    }
+
+    Context ctx = getContext();
+    if (ctx != null) {
+      int takeFlags = data.getFlags()
+          & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+      if ((takeFlags & Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0) {
+        takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION;
+      }
+      try {
+        ctx.getContentResolver().takePersistableUriPermission(uri, takeFlags);
+      } catch (Exception ignored) {}
+    }
+
+    String displayName = resolveDisplayName(ctx, uri);
+    ret.put("picked", true);
+    ret.put("cancelled", false);
+    ret.put("uri", uri.toString());
+    ret.put("customSoundUri", uri.toString());
+    ret.put("name", displayName);
+    ret.put("customSoundName", displayName);
+    call.resolve(ret);
+  }
+
+  private static String resolveDisplayName(Context context, Uri uri) {
+    if (context == null || uri == null) return "Nhạc trên thiết bị";
+    ContentResolver cr = context.getContentResolver();
+    try (Cursor cursor = cr.query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+      if (cursor != null && cursor.moveToFirst()) {
+        int idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+        if (idx >= 0) {
+          String name = cursor.getString(idx);
+          if (name != null && !name.trim().isEmpty()) {
+            return name.trim();
+          }
+        }
+      }
+    } catch (Exception ignored) {}
+
+    String lastSeg = uri.getLastPathSegment();
+    if (lastSeg != null && !lastSeg.trim().isEmpty()) {
+      int slash = lastSeg.lastIndexOf('/');
+      return (slash >= 0 ? lastSeg.substring(slash + 1) : lastSeg).trim();
+    }
+    return "Nhạc trên thiết bị";
+  }
+
+  @PluginMethod
   public void sync(PluginCall call) {
     JSObject data = call.getData();
     Context ctx = getContext();
     if (data != null && ctx != null) {
+      cancelAll(ctx);
       writeUnifiedState(ctx, data.toString());
       rescheduleAll(ctx);
     }
@@ -597,12 +699,6 @@ public class AlarmSchedulerPlugin extends Plugin {
     String id = call.getString("id", "");
     Context ctx = getContext();
     if (ctx != null) {
-      PendingIntent pi = buildPendingIntent(ctx, id, PendingIntent.FLAG_NO_CREATE);
-      AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
-      if (pi != null && am != null) {
-        am.cancel(pi);
-        pi.cancel();
-      }
       notifyAlarmStopped(ctx, id);
     }
     call.resolve();
