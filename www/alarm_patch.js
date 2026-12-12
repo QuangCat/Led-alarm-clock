@@ -3,7 +3,7 @@
 
   const STORAGE_KEY = "led_alarm_clock_alarms_v1";
   const META_KEY = "led_alarm_clock_meta_v1";
-  const PATCH_VERSION = "2026.12.12-alarm-patch-v2";
+  const PATCH_VERSION = "2026.12.13-alarm-patch-v3";
   const DEFAULT_SNOOZE_MIN = 5;
   const ALLOWED_SNOOZE = [5, 10, 15, 20, 25, 30];
 
@@ -54,6 +54,9 @@
       if (filtered.length !== list.length) {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(filtered));
         localStorage.setItem(META_KEY, JSON.stringify({ localUpdatedAt: Date.now() }));
+        if (window.__ledAlarmBridge && typeof window.__ledAlarmBridge.purgeAndSync === "function") {
+          window.__ledAlarmBridge.purgeAndSync();
+        }
         return true;
       }
     } catch (e) {}
@@ -83,12 +86,10 @@
 
   function forceStopRingingAudio() {
     try {
-      if (window.AudioContext || window.webkitAudioContext) {
-        const audios = document.querySelectorAll("audio");
-        audios.forEach((a) => {
-          try { a.pause(); a.currentTime = 0; } catch (e) {}
-        });
-      }
+      const audios = document.querySelectorAll("audio");
+      audios.forEach((a) => {
+        try { a.pause(); a.currentTime = 0; } catch (e) {}
+      });
       if ("vibrate" in navigator) {
         navigator.vibrate(0);
       }
@@ -164,8 +165,12 @@
       } catch (e) {}
     }
 
-    const screen = document.getElementById("minimal-alarm-screen");
-    if (screen) screen.classList.remove("active");
+    if (window.__ledAlarmBridge && typeof window.__ledAlarmBridge.dismissAlarmById === "function") {
+      window.__ledAlarmBridge.dismissAlarmById(alarmId);
+    } else {
+      const screen = document.getElementById("minimal-alarm-screen");
+      if (screen) screen.classList.remove("active");
+    }
   }
 
   async function snoozeActiveAlarm() {
@@ -187,29 +192,29 @@
       } catch (e) {}
     }
 
-    const screen = document.getElementById("minimal-alarm-screen");
-    if (screen) screen.classList.remove("active");
+    if (window.__ledAlarmBridge && typeof window.__ledAlarmBridge.snoozeAlarmById === "function") {
+      window.__ledAlarmBridge.snoozeAlarmById(alarmId, snoozeMin);
+    } else {
+      const screen = document.getElementById("minimal-alarm-screen");
+      if (screen) screen.classList.remove("active");
+    }
   }
 
   function bindPatchControls() {
     const btnDismiss = document.getElementById("btnDismiss");
     if (btnDismiss && !btnDismiss.dataset.patchBound) {
       btnDismiss.dataset.patchBound = "1";
-      btnDismiss.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
+      btnDismiss.addEventListener("click", () => {
         dismissActiveAlarm();
-      }, true);
+      }, false);
     }
 
     const btnSnooze = document.getElementById("btnSnooze5");
     if (btnSnooze && !btnSnooze.dataset.patchBound) {
       btnSnooze.dataset.patchBound = "1";
-      btnSnooze.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
+      btnSnooze.addEventListener("click", () => {
         snoozeActiveAlarm();
-      }, true);
+      }, false);
     }
   }
 
