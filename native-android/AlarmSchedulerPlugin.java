@@ -12,7 +12,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
-import com.getcapacitor.ActivityResult;
+import androidx.activity.result.ActivityResult;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -405,9 +405,11 @@ public class AlarmSchedulerPlugin extends Plugin {
     if (alarms == null) return;
     long now = System.currentTimeMillis();
     try {
+      JSONArray remaining = new JSONArray();
       for (int i = 0; i < alarms.length(); i++) {
         JSONObject a = alarms.optJSONObject(i);
-        if (a != null && alarmId.equals(a.optString("id", ""))) {
+        if (a == null) continue;
+        if (alarmId.equals(a.optString("id", ""))) {
           JSONArray days = a.optJSONArray("days");
           boolean repeating = days != null && days.length() > 0;
           String calDate = a.optString("calendarDate", "");
@@ -416,19 +418,18 @@ public class AlarmSchedulerPlugin extends Plugin {
           if (snooze > 0L && snooze <= now + 5000L) {
             a.put("snoozeTarget", JSONObject.NULL);
             if (!repeating && !isCalendar) {
-              a.put("enabled", false);
-              a.put("triggerAt", JSONObject.NULL);
+              continue;
             }
           } else if (!repeating && !isCalendar) {
-            a.put("enabled", false);
-            a.put("triggerAt", JSONObject.NULL);
+            continue;
           }
           a.put("lastFired", now);
           a.put("updatedAt", now);
-          root.put("updatedAt", now);
-          break;
         }
+        remaining.put(a);
       }
+      root.put("alarms", remaining);
+      root.put("updatedAt", now);
       writeUnifiedState(context, root.toString());
     } catch (JSONException ignored) {}
   }
