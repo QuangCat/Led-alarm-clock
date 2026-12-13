@@ -53,12 +53,19 @@ public class MainActivity extends BridgeActivity {
 
     String alarmId = intent.getStringExtra("alarm_id");
     boolean hasAlarmExtra = alarmId != null && !alarmId.isEmpty();
+    boolean oneshotDedicated = intent.getBooleanExtra("oneshot_dedicated", false);
+    boolean minimalFallback = !oneshotDedicated && intent.getBooleanExtra("minimal_fallback", false);
     boolean fromOutside = intent.getBooleanExtra("from_outside", false)
         || intent.getBooleanExtra("from_alarm_notification", false)
-        || intent.getBooleanExtra("minimal_fallback", false);
+        || minimalFallback;
 
     if (hasAlarmExtra || alarmActive) {
       String resolvedId = hasAlarmExtra ? alarmId : AlarmSoundService.getActiveAlarmId();
+      if (oneshotDedicated) {
+        AlarmSchedulerPlugin.setPendingMinimalAlarm(this, resolvedId, false);
+      } else if (minimalFallback) {
+        AlarmSchedulerPlugin.setPendingMinimalAlarm(this, resolvedId, true);
+      }
       if (fromOutside || alarmActive) {
         applyLockScreenFlags();
       } else {
