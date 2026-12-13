@@ -3,8 +3,7 @@
 
   const STORAGE_KEY = "led_alarm_clock_alarms_v1";
   const SETTINGS_KEY = "led_alarm_clock_settings_v1";
-  const META_KEY = "led_alarm_clock_meta_v1";
-  const PATCH_VERSION = "2026.12.13-alarm-patch-v8";
+  const PATCH_VERSION = "2026.12.13-alarm-patch-v9";
   const DEFAULT_SNOOZE_MIN = 5;
   const ALLOWED_SNOOZE = [5, 10, 15, 20, 25, 30];
   const ONE_SHOT_FIRE_WINDOW_MS = 2 * 60 * 1000;
@@ -44,6 +43,15 @@
     );
   }
 
+  function hasActiveSnooze(alarm, nowMs) {
+    return Boolean(
+      alarm &&
+      alarm.enabled === true &&
+      typeof alarm.snoozeTarget === "number" &&
+      alarm.snoozeTarget > nowMs
+    );
+  }
+
   function parseIsoDate(iso) {
     if (typeof iso !== "string") return null;
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
@@ -64,6 +72,7 @@
   function isOneShotExpired(alarm, nowMs) {
     if (!isOneShot(alarm)) return false;
     if (isRingingAlive(alarm, nowMs)) return false;
+    if (hasActiveSnooze(alarm, nowMs)) return false;
     if (!alarm.enabled) return true;
     if (typeof alarm.snoozeTarget === "number" && alarm.snoozeTarget > 0) {
       return alarm.snoozeTarget + ONE_SHOT_FIRE_WINDOW_MS <= nowMs;
@@ -74,30 +83,18 @@
     return Boolean(trig && trig + ONE_SHOT_FIRE_WINDOW_MS <= nowMs);
   }
 
-  function purgeExpiredOneShotsInStorage(nowMs) {
+  function purgeExpiredOneShotsLocally(nowMs) {
     const refMs = typeof nowMs === "number" ? nowMs : Date.now();
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return false;
+      if (!raw) return;
       const list = JSON.parse(raw);
-      if (!Array.isArray(list)) return false;
+      if (!Array.isArray(list)) return;
       const filtered = list.filter((a) => a && !isOneShotExpired(a, refMs));
       if (filtered.length !== list.length) {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(filtered));
-        let metaObj = {};
-        try {
-          const mRaw = localStorage.getItem(META_KEY);
-          if (mRaw) metaObj = JSON.parse(mRaw) || {};
-        } catch (e) {}
-        metaObj.localUpdatedAt = Date.now();
-        localStorage.setItem(META_KEY, JSON.stringify(metaObj));
-        if (window.__ledAlarmBridge && typeof window.__ledAlarmBridge.purgeAndSync === "function") {
-          window.__ledAlarmBridge.purgeAndSync();
-        }
-        return true;
       }
     } catch (e) {}
-    return false;
   }
 
   function getSchedulerPlugin() {
@@ -169,7 +166,7 @@
 
   async function pollNativeRingingState() {
     if (document.visibilityState !== "visible") return;
-    purgeExpiredOneShotsInStorage(Date.now());
+    purgeExpiredOneShotsLocally(Date.now());
     ensureDeviceSoundPickersVisible();
     const p = getSchedulerPlugin();
     if (!p || typeof p.getRingingAlarm !== "function") return;
@@ -201,7 +198,7 @@
 
   function initPatch() {
     window.__ledAlarmPatchVersion = PATCH_VERSION;
-    purgeExpiredOneShotsInStorage(Date.now());
+    purgeExpiredOneShotsLocally(Date.now());
     ensureDeviceSoundPickersVisible();
     pollNativeRingingState();
     startPolling();
