@@ -3,7 +3,7 @@
 
   const STORAGE_KEY = "led_alarm_clock_alarms_v1";
   const META_KEY = "led_alarm_clock_meta_v1";
-  const PATCH_VERSION = "2026.12.13-alarm-patch-v4";
+  const PATCH_VERSION = "2026.12.13-alarm-patch-v5";
   const DEFAULT_SNOOZE_MIN = 5;
   const ALLOWED_SNOOZE = [5, 10, 15, 20, 25, 30];
 
@@ -14,6 +14,10 @@
 
   function isRepeating(alarm) {
     return Array.isArray(alarm && alarm.days) && alarm.days.length > 0;
+  }
+
+  function isOneShot(alarm) {
+    return Boolean(alarm && !isRepeating(alarm) && alarm.oneShotEnabled !== false);
   }
 
   function parseIsoDate(iso) {
@@ -34,7 +38,7 @@
   }
 
   function isOneShotExpired(alarm, nowMs) {
-    if (!alarm || isRepeating(alarm)) return false;
+    if (!isOneShot(alarm)) return false;
     if (!alarm.enabled) return true;
     if (typeof alarm.snoozeTarget === "number" && alarm.snoozeTarget > 0) {
       return alarm.snoozeTarget <= nowMs;
@@ -75,7 +79,7 @@
       const filtered = list.filter((a) => {
         if (!a) return false;
         if (a.id !== alarmId) return true;
-        return isRepeating(a);
+        return !isOneShot(a);
       });
       if (filtered.length !== list.length) {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(filtered));
@@ -92,6 +96,16 @@
       try { return cap.registerPlugin("AlarmScheduler"); } catch (e) { return null; }
     }
     return null;
+  }
+
+  function ensureDeviceSoundPickersVisible() {
+    ["btn-pick-device-sound", "cal-pick-device-sound"].forEach((id) => {
+      const btn = document.getElementById(id);
+      if (btn) {
+        btn.style.display = "";
+        btn.disabled = false;
+      }
+    });
   }
 
   function enforceOneWaySwitches() {
@@ -228,6 +242,7 @@
 
   async function pollNativeRingingState() {
     purgeExpiredOneShotsInStorage(Date.now());
+    ensureDeviceSoundPickersVisible();
     enforceOneWaySwitches();
     const p = getSchedulerPlugin();
     if (!p || typeof p.getRingingAlarm !== "function") return;
@@ -249,6 +264,7 @@
   function initPatch() {
     window.__ledAlarmPatchVersion = PATCH_VERSION;
     purgeExpiredOneShotsInStorage(Date.now());
+    ensureDeviceSoundPickersVisible();
     bindPatchControls();
     enforceOneWaySwitches();
     pollNativeRingingState();
@@ -257,9 +273,8 @@
 
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") {
+        ensureDeviceSoundPickersVisible();
         pollNativeRingingState();
-      } else {
-        forceStopRingingAudio();
       }
     });
   }
