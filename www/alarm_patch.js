@@ -7,7 +7,7 @@
   const PATCH_VERSION = "2026.12.13-alarm-patch-v7";
   const DEFAULT_SNOOZE_MIN = 5;
   const ALLOWED_SNOOZE = [5, 10, 15, 20, 25, 30];
-  const EXPIRED_GRACE_MS = 5000;
+  let pollTimer = null;
 
   function normalizeSnoozeMinutes(v) {
     const n = typeof v === "number" && isFinite(v) ? Math.round(v) : Number(v);
@@ -50,16 +50,16 @@
     return base.getTime();
   }
 
-  function isOneShotTrulyExpired(alarm, nowMs) {
+  function isOneShotExpired(alarm, nowMs) {
     if (!isOneShot(alarm)) return false;
     if (!alarm.enabled) return true;
     if (typeof alarm.snoozeTarget === "number" && alarm.snoozeTarget > 0) {
-      return alarm.snoozeTarget + EXPIRED_GRACE_MS <= nowMs;
+      return alarm.snoozeTarget <= nowMs;
     }
     const trig = alarm.calendarDate
       ? computeCalendarTriggerMs(alarm.calendarDate, alarm.hour, alarm.minute)
       : alarm.triggerAt;
-    return Boolean(trig && trig + EXPIRED_GRACE_MS <= nowMs);
+    return Boolean(trig && trig <= nowMs);
   }
 
   function purgeExpiredOneShotsInStorage(nowMs) {
@@ -69,10 +69,16 @@
       if (!raw) return false;
       const list = JSON.parse(raw);
       if (!Array.isArray(list)) return false;
-      const filtered = list.filter((a) => a && !isOneShotTrulyExpired(a, refMs));
+      const filtered = list.filter((a) => a && !isOneShotExpired(a, refMs));
       if (filtered.length !== list.length) {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(filtered));
-        localStorage.setItem(META_KEY, JSON.stringify({ localUpdatedAt: Date.now() }));
+        let metaObj = {};
+        try {
+          const mRaw = localStorage.getItem(META_KEY);
+          if (mRaw) metaObj = JSON.parse(mRaw) || {};
+        } catch (e) {}
+        metaObj.localUpdatedAt = Date.now();
+        localStorage.setItem(META_KEY, JSON.stringify(metaObj));
         if (window.__ledAlarmBridge && typeof window.__ledAlarmBridge.purgeAndSync === "function") {
           window.__ledAlarmBridge.purgeAndSync();
         }
@@ -102,10 +108,19 @@
     });
   }
 
+  function formatSoundLine(rawSound) {
+    const clean = String(rawSound || "Tiếng Bíp Tiêu Chuẩn").replace(/^Âm thanh:\s*/i, "").trim();
+    return "Âm thanh: " + (clean || "Tiếng Bíp Tiêu Chuẩn");
+  }
+
   function syncMinimalScreenFromPayload(payload) {
     if (!payload || typeof payload !== "object") return;
     const screen = document.getElementById("minimal-alarm-screen");
     if (!screen) return;
+
+    if (payload.id && window.__ledAlarmBridge && typeof window.__ledAlarmBridge.setRingingId === "function") {
+      window.__ledAlarmBridge.setRingingId(String(payload.id));
+    }
 
     const timeEl = document.getElementById("alarmTimeText");
     const labelEl = document.getElementById("alarmLabelText");
@@ -120,8 +135,7 @@
       labelEl.textContent = lbl;
     }
     if (soundEl) {
-      const snd = (payload.soundName || payload.soundId || payload.sound || "Tiếng Bíp Tiêu Chuẩn");
-      soundEl.textContent = "Âm thanh: " + String(snd);
+      soundEl.textContent = formatSoundLine(payload.soundName || payload.soundId || payload.sound);
     }
     if (snoozeBtn) {
       const savedMins = getSavedSnoozeMinutes();
@@ -142,6 +156,7 @@
   }
 
   async function pollNativeRingingState() {
+    if (document.visibilityState !== "visible") return;
     purgeExpiredOneShotsInStorage(Date.now());
     ensureDeviceSoundPickersVisible();
     const p = getSchedulerPlugin();
@@ -161,18 +176,31 @@
     } catch (e) {}
   }
 
+  function startPolling() {
+    if (pollTimer) return;
+    pollTimer = setInterval(pollNativeRingingState, 3000);
+  }
+
+  function stopPolling() {
+    if (!pollTimer) return;
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+
   function initPatch() {
     window.__ledAlarmPatchVersion = PATCH_VERSION;
     purgeExpiredOneShotsInStorage(Date.now());
     ensureDeviceSoundPickersVisible();
     pollNativeRingingState();
-
-    setInterval(pollNativeRingingState, 3000);
+    startPolling();
 
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") {
         ensureDeviceSoundPickersVisible();
         pollNativeRingingState();
+        startPolling();
+      } else {
+        stopPolling();
       }
     });
   }
