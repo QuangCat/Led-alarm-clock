@@ -23,10 +23,13 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.HashSet;
+import java.util.Objects;
 import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -36,6 +39,7 @@ import org.json.JSONObject;
 public class AlarmSchedulerPlugin extends Plugin {
   public static final String PREFS_NAME = "led_alarm_clock_native_store";
   public static final String STATE_FILE_NAME = "alarms_state.json";
+  public static final String CUSTOM_SOUNDS_DIR = "custom_sounds";
   public static final String KEY_PAYLOAD = "payload_json";
   public static final String KEY_RINGING_ID = "ringing_alarm_id";
   public static final String KEY_FROM_OUTSIDE = "ringing_from_outside";
@@ -234,9 +238,13 @@ public class AlarmSchedulerPlugin extends Plugin {
             copy.put("originBridgeEnabled", copy.optBoolean("originBridgeEnabled", false));
             if (!customUri.isEmpty()) {
               copy.put("customSoundUri", customUri);
+            } else {
+              copy.remove("customSoundUri");
             }
             if (!customName.isEmpty()) {
               copy.put("customSoundName", customName);
+            } else {
+              copy.remove("customSoundName");
             }
             long trigMs = extractTimestampMs(copy, "triggerAt");
             if (trigMs > 0L) {
@@ -597,17 +605,18 @@ public class AlarmSchedulerPlugin extends Plugin {
     Intent show = buildMinimalLaunchIntent(context, alarmId, true);
     return PendingIntent.getActivity(
         context,
-        ("show_" + alarmId).hashCode(),
+        Objects.hashCode("show_" + alarmId),
         show,
         PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
     );
   }
 
   private static PendingIntent buildPendingIntent(Context context, String alarmId, int extraFlags) {
+    if (context == null || alarmId == null || alarmId.isEmpty()) return null;
     Intent intent = new Intent(context, AlarmReceiver.class);
     intent.putExtra("alarm_id", alarmId);
     int flags = extraFlags | PendingIntent.FLAG_IMMUTABLE;
-    return PendingIntent.getBroadcast(context, alarmId.hashCode(), intent, flags);
+    return PendingIntent.getBroadcast(context, Objects.hashCode(alarmId), intent, flags);
   }
 
   private static long parseCalendarDateMs(String calDateStr, int hour, int minute) {
@@ -674,6 +683,34 @@ public class AlarmSchedulerPlugin extends Plugin {
     return best == Long.MAX_VALUE ? 0L : best;
   }
 
+  private static String copySoundToInternalStorage(Context context, Uri sourceUri, String displayName) {
+    if (context == null || sourceUri == null) return sourceUri != null ? sourceUri.toString() : "";
+    try {
+      File dir = new File(context.getFilesDir(), CUSTOM_SOUNDS_DIR);
+      if (!dir.exists() && !dir.mkdirs()) {
+        return sourceUri.toString();
+      }
+      String safeName = (displayName != null ? displayName : "sound")
+          .replaceAll("[^a-zA-Z0-9._-]", "_");
+      if (safeName.isEmpty()) safeName = "sound";
+      File outFile = new File(dir, System.currentTimeMillis() + "_" + safeName);
+
+      try (InputStream in = context.getContentResolver().openInputStream(sourceUri);
+           OutputStream out = new FileOutputStream(outFile, false)) {
+        if (in == null) return sourceUri.toString();
+        byte[] buf = new byte[8192];
+        int len;
+        while ((len = in.read(buf)) > 0) {
+          out.write(buf, 0, len);
+        }
+        out.flush();
+      }
+      return Uri.fromFile(outFile).toString();
+    } catch (Exception ignored) {
+      return sourceUri.toString();
+    }
+  }
+
   @PluginMethod
   public void pickDeviceSound(PluginCall call) {
     Context ctx = getContext();
@@ -737,10 +774,11 @@ public class AlarmSchedulerPlugin extends Plugin {
     }
 
     String displayName = resolveDisplayName(ctx, uri);
+    String storedUri = copySoundToInternalStorage(ctx, uri, displayName);
     ret.put("picked", true);
     ret.put("cancelled", false);
-    ret.put("uri", uri.toString());
-    ret.put("customSoundUri", uri.toString());
+    ret.put("uri", storedUri);
+    ret.put("customSoundUri", storedUri);
     ret.put("name", displayName);
     ret.put("customSoundName", displayName);
     call.resolve(ret);
@@ -808,6 +846,7 @@ public class AlarmSchedulerPlugin extends Plugin {
       if (id != null && !id.isEmpty()) {
         markOneShotAfterTrigger(ctx, id);
       }
+      rescheduleAll(ctx);
       notifyAlarmStopped(ctx, id);
     }
     call.resolve();
