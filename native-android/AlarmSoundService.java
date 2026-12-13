@@ -46,6 +46,7 @@ public class AlarmSoundService extends Service {
   private int currentVolume = 80;
   private boolean currentVibrate = true;
   private int currentSnoozeMinutes = 5;
+  private boolean currentDedicatedOneShot = false;
 
   public static boolean isAlarmRunning() {
     return isRunning;
@@ -125,11 +126,20 @@ public class AlarmSoundService extends Service {
       String targetId = (intentAlarmId != null && !intentAlarmId.isEmpty())
           ? intentAlarmId : currentAlarmId;
       loadAlarmAndSettings(targetId);
-      int safeMinutes = clampSnoozeMinutes(currentSnoozeMinutes);
-      long targetMs = System.currentTimeMillis() + safeMinutes * 60000L;
       isRunning = false;
       activeAlarmId = null;
       stopPlaybackAndVibration();
+      if (currentDedicatedOneShot) {
+        if (targetId != null && !targetId.isEmpty()) {
+          AlarmSchedulerPlugin.markOneShotAfterTrigger(this, targetId);
+        }
+        AlarmSchedulerPlugin.notifyAlarmStopped(this, targetId);
+        stopForeground(true);
+        stopSelfResult(startId);
+        return START_NOT_STICKY;
+      }
+      int safeMinutes = clampSnoozeMinutes(currentSnoozeMinutes);
+      long targetMs = System.currentTimeMillis() + safeMinutes * 60000L;
       if (targetId != null && !targetId.isEmpty()) {
         AlarmSchedulerPlugin.updateSnoozeInPayload(this, targetId, targetMs);
         AlarmSchedulerPlugin.scheduleExactAt(this, targetId, targetMs);
@@ -153,7 +163,7 @@ public class AlarmSoundService extends Service {
     startPlaybackAndVibration();
 
     if (fromOutside) {
-      AlarmSchedulerPlugin.setPendingMinimalAlarm(this, currentAlarmId, true);
+      AlarmSchedulerPlugin.setPendingMinimalAlarm(this, currentAlarmId, !currentDedicatedOneShot);
       mainHandler.postDelayed(() -> {
         if (!isRunning) return;
         try {
@@ -175,6 +185,7 @@ public class AlarmSoundService extends Service {
     currentVolume = 80;
     currentVibrate = true;
     currentSnoozeMinutes = 5;
+    currentDedicatedOneShot = false;
 
     JSONObject root = AlarmSchedulerPlugin.readUnifiedState(this);
     JSONObject settings = root.optJSONObject("settings");
@@ -201,6 +212,7 @@ public class AlarmSoundService extends Service {
       currentCustomSoundUri = AlarmSchedulerPlugin.extractCustomSoundUri(matched);
       currentCustomSoundName = AlarmSchedulerPlugin.extractCustomSoundName(matched);
       currentLabel = matched.optString("label", "");
+      currentDedicatedOneShot = AlarmSchedulerPlugin.isDedicatedOneShotOrCalendar(matched);
     }
   }
 
@@ -334,16 +346,6 @@ public class AlarmSoundService extends Service {
         PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
     );
 
-    Intent snoozeIntent = new Intent(this, AlarmSoundService.class);
-    snoozeIntent.setAction(ACTION_SNOOZE);
-    snoozeIntent.putExtra("alarm_id", currentAlarmId);
-    PendingIntent snoozePi = PendingIntent.getService(
-        this,
-        ("snooze_" + currentAlarmId).hashCode(),
-        snoozeIntent,
-        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-    );
-
     String trimmedLabel = (currentLabel != null) ? currentLabel.trim() : "";
     String title = !trimmedLabel.isEmpty() ? trimmedLabel : "Báo thức đang reo";
     String soundDisplay = (currentCustomSoundUri != null && !currentCustomSoundUri.trim().isEmpty())
@@ -370,9 +372,22 @@ public class AlarmSoundService extends Service {
         .setVisibility(Notification.VISIBILITY_PUBLIC)
         .setOngoing(true)
         .setAutoCancel(false)
-        .setContentIntent(contentPi)
-        .addAction(0, "Báo lại " + clampSnoozeMinutes(currentSnoozeMinutes) + "p", snoozePi)
-        .addAction(0, "Tắt", dismissPi);
+        .setContentIntent(contentPi);
+
+    if (!currentDedicatedOneShot) {
+      Intent snoozeIntent = new Intent(this, AlarmSoundService.class);
+      snoozeIntent.setAction(ACTION_SNOOZE);
+      snoozeIntent.putExtra("alarm_id", currentAlarmId);
+      PendingIntent snoozePi = PendingIntent.getService(
+          this,
+          ("snooze_" + currentAlarmId).hashCode(),
+          snoozeIntent,
+          PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+      );
+      builder.addAction(0, "Báo lại " + clampSnoozeMinutes(currentSnoozeMinutes) + "p", snoozePi);
+    }
+
+    builder.addAction(0, "Tắt", dismissPi);
 
     if (fromOutside) {
       builder.setFullScreenIntent(contentPi, true);
