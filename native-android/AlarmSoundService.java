@@ -112,6 +112,9 @@ public class AlarmSoundService extends Service {
       isRunning = false;
       activeAlarmId = null;
       stopPlaybackAndVibration();
+      if (targetId != null && !targetId.isEmpty()) {
+        AlarmSchedulerPlugin.markOneShotAfterTrigger(this, targetId);
+      }
       AlarmSchedulerPlugin.notifyAlarmStopped(this, targetId);
       stopForeground(true);
       stopSelfResult(startId);
