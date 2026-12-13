@@ -135,8 +135,13 @@ public class AlarmSchedulerPlugin extends Plugin {
     return days != null && days.length() > 0;
   }
 
-  private static boolean shouldDropOneShot(JSONObject item, long nowMs) {
+  private static boolean isOneShotFlagActive(JSONObject item) {
     if (item == null || isRepeatingAlarm(item)) return false;
+    return item.optBoolean("oneShotEnabled", true);
+  }
+
+  private static boolean shouldDropOneShot(JSONObject item, long nowMs) {
+    if (item == null || !isOneShotFlagActive(item)) return false;
     long snoozeMs = extractTimestampMs(item, "snoozeTarget");
     if (snoozeMs > nowMs) return false;
     if (!item.optBoolean("enabled", false)) return true;
@@ -213,8 +218,11 @@ public class AlarmSchedulerPlugin extends Plugin {
             String sid = extractSoundId(copy);
             String customUri = extractCustomSoundUri(copy);
             String customName = extractCustomSoundName(copy);
+            boolean repeating = isRepeatingAlarm(copy);
             copy.put("soundId", sid);
             copy.put("sound", sid);
+            copy.put("oneShotEnabled", !repeating && copy.optBoolean("oneShotEnabled", true));
+            copy.put("originBridgeEnabled", copy.optBoolean("originBridgeEnabled", false));
             if (!customUri.isEmpty()) {
               copy.put("customSoundUri", customUri);
             }
@@ -442,14 +450,14 @@ public class AlarmSchedulerPlugin extends Plugin {
         JSONObject a = alarms.optJSONObject(i);
         if (a == null) continue;
         if (alarmId.equals(a.optString("id", ""))) {
-          boolean repeating = isRepeatingAlarm(a);
+          boolean oneShotActive = isOneShotFlagActive(a);
           long snooze = extractTimestampMs(a, "snoozeTarget");
           if (snooze > 0L && snooze <= now + 5000L) {
             a.put("snoozeTarget", JSONObject.NULL);
-            if (!repeating) {
+            if (oneShotActive) {
               continue;
             }
-          } else if (!repeating) {
+          } else if (oneShotActive) {
             continue;
           }
           a.put("lastFired", now);
@@ -729,6 +737,9 @@ public class AlarmSchedulerPlugin extends Plugin {
     String id = call.getString("id", "");
     Context ctx = getContext();
     if (ctx != null) {
+      if (id != null && !id.isEmpty()) {
+        markOneShotAfterTrigger(ctx, id);
+      }
       notifyAlarmStopped(ctx, id);
     }
     call.resolve();
