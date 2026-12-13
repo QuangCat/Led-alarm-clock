@@ -2,8 +2,9 @@
   "use strict";
 
   const STORAGE_KEY = "led_alarm_clock_alarms_v1";
+  const SETTINGS_KEY = "led_alarm_clock_settings_v1";
   const META_KEY = "led_alarm_clock_meta_v1";
-  const PATCH_VERSION = "2026.12.13-alarm-patch-v6";
+  const PATCH_VERSION = "2026.12.13-alarm-patch-v7";
   const DEFAULT_SNOOZE_MIN = 5;
   const ALLOWED_SNOOZE = [5, 10, 15, 20, 25, 30];
   const EXPIRED_GRACE_MS = 5000;
@@ -11,6 +12,17 @@
   function normalizeSnoozeMinutes(v) {
     const n = typeof v === "number" && isFinite(v) ? Math.round(v) : Number(v);
     return ALLOWED_SNOOZE.includes(n) ? n : DEFAULT_SNOOZE_MIN;
+  }
+
+  function getSavedSnoozeMinutes() {
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      if (!raw) return DEFAULT_SNOOZE_MIN;
+      const parsed = JSON.parse(raw);
+      return normalizeSnoozeMinutes(parsed && parsed.snoozeMinutes);
+    } catch (e) {
+      return DEFAULT_SNOOZE_MIN;
+    }
   }
 
   function isRepeating(alarm) {
@@ -81,7 +93,7 @@
   }
 
   function ensureDeviceSoundPickersVisible() {
-    ["btn-pick-device-sound", "cal-pick-device-sound"].forEach((id) => {
+    ["btn-pick-device-sound", "cal-pick-device-sound", "oneshot-pick-device-sound"].forEach((id) => {
       const btn = document.getElementById(id);
       if (btn) {
         btn.style.display = "";
@@ -112,15 +124,19 @@
       soundEl.textContent = "Âm thanh: " + String(snd);
     }
     if (snoozeBtn) {
-      const mins = normalizeSnoozeMinutes(payload.snoozeMinutes);
+      const savedMins = getSavedSnoozeMinutes();
+      const hasExplicit = payload.snoozeMinutes !== undefined && payload.snoozeMinutes !== null && payload.snoozeMinutes !== "";
+      const mins = hasExplicit ? normalizeSnoozeMinutes(payload.snoozeMinutes) : savedMins;
       snoozeBtn.textContent = `Báo lại ${mins} phút`;
     }
 
     document.querySelectorAll(".screen.active").forEach((el) => {
       if (el.id !== "minimal-alarm-screen") el.classList.remove("active");
     });
-    const calOverlay = document.getElementById("calendar-overlay");
-    if (calOverlay) calOverlay.classList.remove("active");
+    ["calendar-overlay", "oneshot-overlay"].forEach((id) => {
+      const ov = document.getElementById(id);
+      if (ov) ov.classList.remove("active");
+    });
 
     screen.classList.add("active");
   }
