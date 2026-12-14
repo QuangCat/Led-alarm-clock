@@ -1,4 +1,4 @@
-Name: Build Release AAB
+name: Build Release AAB
 
 on:
   workflow_dispatch:
