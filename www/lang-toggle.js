@@ -269,8 +269,8 @@
   }
 
   function renderSwitchInner(curLang) {
-    var code = curLang === "en" ? "EN" : "VN";
-    return GLOBE + '<span data-lang-badge class="lang-code">' + code + '</span>';
+    var letter = curLang === "en" ? "E" : "V";
+    return GLOBE + '<span data-lang-badge class="lang-code">' + letter + '</span>';
   }
 
   function injectGlobe() {
@@ -278,6 +278,7 @@
     if (!bar) return;
     var old = document.getElementById("btn-lang-switch");
     if (old && old.classList.contains("icon-cal-btn")) {
+      old.classList.add("lang-switch-btn");
       old.innerHTML = renderSwitchInner(lang);
       return;
     }
@@ -298,9 +299,9 @@
     var st = document.createElement("style");
     st.id = "lang-toggle-style";
     st.textContent =
-      ".lang-switch-btn,.badge-lang{display:inline-flex;align-items:center;gap:4px}" +
+      ".lang-switch-btn,.badge-lang{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:44px;padding:0 9px;box-sizing:border-box}" +
       ".lang-switch-btn .lang-globe,.badge-lang .lang-globe{width:15px;height:15px;display:block;flex-shrink:0}" +
-      ".lang-switch-btn .lang-code{font-size:11px;font-weight:700;line-height:1;letter-spacing:0.02em}";
+      ".lang-switch-btn .lang-code{font-size:12px;font-weight:700;line-height:1;letter-spacing:0.04em}";
     document.head.appendChild(st);
   }
 
@@ -316,10 +317,11 @@
       btn.setAttribute("aria-pressed", String(cur === "en"));
       btn.setAttribute("title", BTN_TITLE[cur]);
       var badge = btn.querySelector("[data-lang-badge]");
+      var nextLetter = cur === "en" ? "E" : "V";
       if (!badge) {
         btn.innerHTML = renderSwitchInner(cur);
       } else {
-        badge.textContent = cur === "en" ? "EN" : "VN";
+        badge.textContent = nextLetter;
       }
       btn.classList.toggle("has-active", cur === "en");
     }
