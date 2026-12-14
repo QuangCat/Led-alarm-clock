@@ -51,7 +51,7 @@ public class AlarmSchedulerPlugin extends Plugin {
   private static final long RINGING_ALIVE_MS = 30L * 60L * 1000L;
 
   private static final Set<String> VALID_SOUND_IDS = new HashSet<>(Arrays.asList(
-      "beep", "chime", "pulse", "classic",
+      "led_alam", "beep", "chime", "pulse", "classic",
       "alert_siren", "vintage_beeps", "classic_radio", "rooster",
       "birds", "fast_beeps", "music_box", "vintage_double_beeps",
       "zen", "piano", "pop", "chimes",
