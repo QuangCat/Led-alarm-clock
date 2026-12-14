@@ -534,6 +534,36 @@ public class AlarmSchedulerPlugin extends Plugin {
     }
   }
 
+  public static void clearSnoozeForAlarm(Context context, String alarmId) {
+    if (context == null || alarmId == null || alarmId.isEmpty()) return;
+    AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+    if (am != null) {
+      PendingIntent pi = buildPendingIntent(context, alarmId, PendingIntent.FLAG_NO_CREATE);
+      if (pi != null) {
+        am.cancel(pi);
+        pi.cancel();
+      }
+    }
+
+    JSONObject root = readUnifiedState(context);
+    JSONArray alarms = root.optJSONArray("alarms");
+    if (alarms == null) return;
+    long now = System.currentTimeMillis();
+    try {
+      for (int i = 0; i < alarms.length(); i++) {
+        JSONObject a = alarms.optJSONObject(i);
+        if (a != null && alarmId.equals(a.optString("id", ""))) {
+          a.put("snoozeTarget", JSONObject.NULL);
+          a.put("ringing", false);
+          a.put("updatedAt", now);
+          break;
+        }
+      }
+      root.put("updatedAt", now);
+      writeUnifiedState(context, root.toString());
+    } catch (JSONException ignored) {}
+  }
+
   public static void updateSnoozeInPayload(Context context, String alarmId, long snoozeTargetMs) {
     if (context == null || alarmId == null || alarmId.isEmpty()) return;
     JSONObject root = readUnifiedState(context);
@@ -924,6 +954,7 @@ public class AlarmSchedulerPlugin extends Plugin {
     Context ctx = getContext();
     if (ctx != null) {
       if (id != null && !id.isEmpty()) {
+        clearSnoozeForAlarm(ctx, id);
         markOneShotAfterTrigger(ctx, id);
       }
       rescheduleAll(ctx);
