@@ -115,6 +115,7 @@ public class AlarmSoundService extends Service {
       stopPlaybackAndVibration();
       if (targetId != null && !targetId.isEmpty()) {
         AlarmSchedulerPlugin.clearSnoozeForAlarm(this, targetId);
+        AlarmSchedulerPlugin.clearPendingMinimalAlarm(this, targetId);
         AlarmSchedulerPlugin.markOneShotAfterTrigger(this, targetId);
       }
       AlarmSchedulerPlugin.notifyAlarmStopped(this, targetId);
@@ -133,6 +134,7 @@ public class AlarmSoundService extends Service {
       if (currentDedicatedOneShot) {
         if (targetId != null && !targetId.isEmpty()) {
           AlarmSchedulerPlugin.clearSnoozeForAlarm(this, targetId);
+          AlarmSchedulerPlugin.clearPendingMinimalAlarm(this, targetId);
           AlarmSchedulerPlugin.markOneShotAfterTrigger(this, targetId);
         }
         AlarmSchedulerPlugin.notifyAlarmStopped(this, targetId);
