@@ -60,6 +60,16 @@ public class AlarmSoundService extends Service {
     return Math.min(30, Math.max(5, rawMinutes));
   }
 
+  private static String getFriendlySoundLabel(String soundId) {
+    String normalized = AlarmSchedulerPlugin.normalizeSoundId(soundId);
+    if ("led_alam".equals(normalized)) return "LED Alam";
+    if ("beep".equals(normalized)) return "Tiếng Bíp Tiêu Chuẩn";
+    if ("chime".equals(normalized)) return "Chuông Kép Điện Tử";
+    if ("pulse".equals(normalized)) return "Nhịp Nhanh Khẩn Cấp";
+    if ("classic".equals(normalized)) return "Sóng Vuông Cổ Điển";
+    return normalized;
+  }
+
   public static void startAlarm(Context context, String alarmId, boolean fromOutside) {
     if (context == null) return;
     Intent intent = new Intent(context, AlarmSoundService.class);
@@ -229,7 +239,30 @@ public class AlarmSoundService extends Service {
     return 0;
   }
 
-  private boolean tryPlayUri(Uri uri, AudioAttributes attrs, float gain) {
+  private void scheduleLedAlamRamp(MediaPlayer mp, float targetGain, boolean useCustomUri) {
+    if (mp == null || useCustomUri || !"led_alam".equals(AlarmSchedulerPlugin.normalizeSoundId(currentSoundId))) {
+      return;
+    }
+    float startGain = Math.max(0.08f, targetGain * 0.25f);
+    try {
+      mp.setVolume(startGain, startGain);
+    } catch (Exception ignored) {}
+
+    int steps = 5;
+    long stepDelayMs = 1000L;
+    for (int i = 1; i <= steps; i++) {
+      final float ratio = 0.25f + (0.75f * i / steps);
+      final float nextGain = Math.min(1.0f, targetGain * ratio);
+      mainHandler.postDelayed(() -> {
+        if (!isRunning || mediaPlayer == null) return;
+        try {
+          mediaPlayer.setVolume(nextGain, nextGain);
+        } catch (Exception ignored) {}
+      }, i * stepDelayMs);
+    }
+  }
+
+  private boolean tryPlayUri(Uri uri, AudioAttributes attrs, float gain, boolean applyLedRamp, boolean useCustomUri) {
     if (uri == null) return false;
     MediaPlayer mp = null;
     try {
@@ -241,6 +274,9 @@ public class AlarmSoundService extends Service {
       mp.prepare();
       mp.start();
       mediaPlayer = mp;
+      if (applyLedRamp) {
+        scheduleLedAlamRamp(mp, gain, useCustomUri);
+      }
       return true;
     } catch (Exception ignored) {
       if (mp != null) {
@@ -267,7 +303,7 @@ public class AlarmSoundService extends Service {
     boolean played = false;
     if (currentCustomSoundUri != null && !currentCustomSoundUri.trim().isEmpty()) {
       try {
-        played = tryPlayUri(Uri.parse(currentCustomSoundUri.trim()), attrs, gain);
+        played = tryPlayUri(Uri.parse(currentCustomSoundUri.trim()), attrs, gain, false, true);
       } catch (Exception ignored) {
         played = false;
       }
@@ -278,7 +314,7 @@ public class AlarmSoundService extends Service {
       Uri fallbackUri = rawResId != 0
           ? Uri.parse("android.resource://" + getPackageName() + "/" + rawResId)
           : android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI;
-      tryPlayUri(fallbackUri, attrs, gain);
+      tryPlayUri(fallbackUri, attrs, gain, true, false);
     }
 
     if (currentVibrate) {
@@ -354,7 +390,7 @@ public class AlarmSoundService extends Service {
     String title = !trimmedLabel.isEmpty() ? trimmedLabel : "Báo thức đang reo";
     String soundDisplay = (currentCustomSoundUri != null && !currentCustomSoundUri.trim().isEmpty())
         ? (!currentCustomSoundName.trim().isEmpty() ? currentCustomSoundName.trim() : "Âm thanh thiết bị")
-        : currentSoundId;
+        : getFriendlySoundLabel(currentSoundId);
     String text = "Âm thanh: " + soundDisplay;
 
     int smallIcon = getResources().getIdentifier("ic_stat_alarm", "drawable", getPackageName());
