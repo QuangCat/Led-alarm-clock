@@ -1024,18 +1024,34 @@ public class AlarmSchedulerPlugin extends Plugin {
     JSObject ret = new JSObject();
     ret.put("fromOutside", false);
     ret.put("pendingMinimal", false);
+    ret.put("ringing", false);
     if (ctx != null) {
       SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
       String ringingId = prefs.getString(KEY_RINGING_ID, null);
       boolean fromOutside = prefs.getBoolean(KEY_FROM_OUTSIDE, false);
       boolean pendingMinimal = prefs.getBoolean(KEY_PENDING_MINIMAL, false);
-      ret.put("fromOutside", fromOutside);
-      ret.put("pendingMinimal", pendingMinimal);
+      boolean isActuallyRinging = AlarmSoundService.isAlarmRunning();
 
       JSONObject root = readUnifiedState(ctx);
       JSONObject settings = root.optJSONObject("settings");
       int snoozeMins = settings != null ? Math.min(30, Math.max(5, settings.optInt("snoozeMinutes", 5))) : 5;
       ret.put("snoozeMinutes", snoozeMins);
+
+      if (!isActuallyRinging && !pendingMinimal) {
+        if (ringingId != null || fromOutside) {
+          prefs.edit()
+              .remove(KEY_RINGING_ID)
+              .putBoolean(KEY_FROM_OUTSIDE, false)
+              .putBoolean(KEY_PENDING_MINIMAL, false)
+              .apply();
+        }
+        call.resolve(ret);
+        return;
+      }
+
+      ret.put("fromOutside", fromOutside);
+      ret.put("pendingMinimal", pendingMinimal);
+      ret.put("ringing", isActuallyRinging);
 
       if (ringingId != null && !ringingId.isEmpty()) {
         JSONObject found = findAlarmById(ctx, ringingId);
