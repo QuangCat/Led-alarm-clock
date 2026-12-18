@@ -287,9 +287,9 @@ jobs:
           grep -rn "led_alam" android/app/src/main/assets android/app/src/main/java/com/quangcat/ledalarmclock/AlarmSchedulerPlugin.java android/app/src/main/java/com/quangcat/ledalarmclock/AlarmSoundService.java
           echo "Verified led_alam wav, synced web assets, and native Java files."
 
-      - name: Set SDK 24/36 and versionCode 64
+      - name: Set SDK 24/36 and versionCode 265
         run: |
-          NEXT_CODE=64
+          NEXT_CODE=265
           NEXT_NAME="1.0.${NEXT_CODE}"
           echo "Building versionCode=${NEXT_CODE}, versionName=${NEXT_NAME}"
 
